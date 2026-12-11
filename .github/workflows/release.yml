@@ -18,6 +18,9 @@ jobs:
 
       - name: Проверка кода и сборка exe
         shell: powershell
+        env:
+          # токен нужен для запросов к GitHub API (последний выпуск ZenTimings) — без него лимит 60 запросов в час
+          GITHUB_TOKEN: ${{ github.token }}
         run: powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
 
       - name: Версия в теге совпадает с TuneKit.ps1
