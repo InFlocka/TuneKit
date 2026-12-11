@@ -1,0 +1,53 @@
+name: Сборка TuneKit.exe
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Проверка кода и сборка exe
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
+
+      - name: Версия в теге совпадает с TuneKit.ps1
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: powershell
+        run: |
+          $v = (Select-String -LiteralPath TuneKit.ps1 -Pattern "^\`$Version = '([\d.]+)'").Matches[0].Groups[1].Value
+          if ("v$v" -ne "${{ github.ref_name }}") { throw "тег ${{ github.ref_name }}, а в TuneKit.ps1 версия $v" }
+
+      - name: Файл сборки
+        uses: actions/upload-artifact@v4
+        with:
+          name: TuneKit
+          path: |
+            dist/TuneKit.exe
+            dist/TuneKit.exe.sha256
+
+      - name: Выпуск на странице Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = @"
+          Скачайте **TuneKit.exe** ниже и запустите (Windows 10/11, установка не нужна).
+
+          Windows может показать «Windows защитила ваш компьютер»: у программы нет платной подписи кода.
+          Нажмите «Подробнее» → «Выполнить в любом случае». Контрольная сумма SHA256 — в файле TuneKit.exe.sha256.
+
+          Внутри: ZenTimings $(Get-Content build-cache/ZenTimings.version) (GPL-3, исходники: https://github.com/irusanov/ZenTimings/releases/tag/$(Get-Content build-cache/ZenTimings.version)).
+          TestMem5 скачивается при первом запуске, HWiNFO ставится кнопкой «Установить HWiNFO» (winget). Подробнее — THIRD-PARTY-NOTICES.md.
+          "@
+          gh release create "${{ github.ref_name }}" dist/TuneKit.exe dist/TuneKit.exe.sha256 --title "TuneKit ${{ github.ref_name }}" --notes $notes
