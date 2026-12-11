@@ -13,7 +13,19 @@
 - Лицензии на распространение у программы нет, поэтому TuneKit не встраивает её. TuneKit сам скачивает её в фоне с официальной страницы при первом запуске.
 - Конфиг «Extreme @ anta777» входит в официальный архив TestMem5. Если его нет, TuneKit кладёт свою копию.
 
-## HWiNFO — устанавливается кнопкой
+## LibreHardwareMonitorLib — встроена в TuneKit.exe (датчики)
 
-- Автор: Martin Malik, REALiX s.r.o. ([hwinfo.com](https://www.hwinfo.com/)), лицензия проприетарная. Встраивать программу нельзя.
-- Кнопка «Установить HWiNFO» на вкладке «Датчики» ставит официальный пакет `REALiX.HWiNFO` через winget. Сам TuneKit ничего не ставит без нажатия. Если HWiNFO уже установлен, повторная установка не запускается.
+- Проект [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), лицензия Mozilla Public License 2.0.
+- Встроена библиотека из официального выпуска v0.9.6 без изменений (SHA256 архива сверяется при сборке): `LibreHardwareMonitorLib.dll` и её зависимости — HidSharp (Apache-2.0), BlackSharp.Core, DiskInfoToolkit, RAMSPDToolkit-NDD (MPL-2.0, [Blacktempel](https://github.com/Blacktempel)), System.Buffers, System.Memory, System.Numerics.Vectors, System.Runtime.CompilerServices.Unsafe (MIT, Microsoft).
+- Исходный код: <https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6>. Распаковывается в `%LOCALAPPDATA%\TuneKit\lib`.
+
+## PawnIO — драйвер датчиков, ставит установщик
+
+- Автор: namazso ([namazso/PawnIO](https://github.com/namazso/PawnIO)), лицензия GNU GPL v2. Подписанный драйвер, через него LibreHardwareMonitor читает датчики процессора.
+- Установщик TuneKit запускает официальный `PawnIO_setup.exe` без изменений (SHA256 сверяется при сборке с GitHub), только если драйвера ещё нет. Исходники: <https://github.com/namazso/PawnIO>, установщик: <https://github.com/namazso/PawnIO.Setup>.
+- При удалении TuneKit драйвер остаётся (им могут пользоваться другие программы). Удалить его можно в «Установленных приложениях» → PawnIO.
+
+## HWiNFO — не нужен, работает, если установлен
+
+- Автор: Martin Malik, REALiX s.r.o. ([hwinfo.com](https://www.hwinfo.com/)), лицензия проприетарная. Встраивать программу нельзя: для этого у автора есть только платный HWiNFO SDK.
+- TuneKit его не ставит и не требует. Если HWiNFO запущен с общей памятью, TuneKit берёт данные из него.

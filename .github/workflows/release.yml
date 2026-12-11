@@ -1,4 +1,4 @@
-name: Сборка TuneKit.exe
+name: Сборка TuneKit
 
 on:
   push:
@@ -16,7 +16,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Проверка кода и сборка exe
+      - name: Inno Setup (сборщик установщика)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE) { throw "choco: $LASTEXITCODE" } }
+          if (-not (Test-Path $iscc)) { throw 'ISCC.exe не найден' }
+          "ISCC=$iscc" >> $env:GITHUB_ENV
+
+      - name: Проверка кода, сборка exe и установщика
         shell: powershell
         env:
           # токен нужен для запросов к GitHub API (последний выпуск ZenTimings) — без него лимит 60 запросов в час
@@ -37,6 +45,8 @@ jobs:
           path: |
             dist/TuneKit.exe
             dist/TuneKit.exe.sha256
+            dist/TuneKit-Setup.exe
+            dist/TuneKit-Setup.exe.sha256
 
       - name: Выпуск на странице Releases
         if: startsWith(github.ref, 'refs/tags/v')
@@ -47,13 +57,15 @@ jobs:
         run: |
           $zt = (Get-Content build-cache/ZenTimings.version -Raw).Trim()
           $notes = @"
-          Скачайте **TuneKit.exe** ниже и запустите (Windows 10/11, установка не нужна).
+          Скачайте **TuneKit-Setup.exe** ниже и установите (Windows 10/11). TuneKit появится в «Пуске», дальше обновляется сам.
+          Без установки можно запустить **TuneKit.exe** — первое обновление поставит TuneKit как обычную программу.
 
           Windows может показать «Windows защитила ваш компьютер»: у программы нет платной подписи кода.
-          Нажмите «Подробнее» → «Выполнить в любом случае». Контрольная сумма SHA256 — в файле TuneKit.exe.sha256.
+          Нажмите «Подробнее» → «Выполнить в любом случае». Контрольные суммы SHA256 — в файлах .sha256.
 
           Внутри: ZenTimings $zt (GPL-3, исходники: https://github.com/irusanov/ZenTimings/releases/tag/$zt).
-          TestMem5 скачивается при первом запуске, HWiNFO ставится кнопкой «Установить HWiNFO» (winget). Подробнее — THIRD-PARTY-NOTICES.md.
+          Встроенные датчики (температура, мощность, напряжение, лимиты PBO) — LibreHardwareMonitorLib (MPL-2.0), драйвер PawnIO (GPL-2) ставит установщик. HWiNFO не нужен.
+          TestMem5 скачивается при первом запуске. Подробнее — THIRD-PARTY-NOTICES.md.
           "@
           [IO.File]::WriteAllText("$PWD/notes.md", ($notes -replace '(?m)^ {10}', ''), [Text.UTF8Encoding]::new($false))
-          gh release create "${{ github.ref_name }}" dist/TuneKit.exe dist/TuneKit.exe.sha256 --title "TuneKit ${{ github.ref_name }}" --notes-file notes.md
+          gh release create "${{ github.ref_name }}" dist/TuneKit-Setup.exe dist/TuneKit-Setup.exe.sha256 dist/TuneKit.exe dist/TuneKit.exe.sha256 --title "TuneKit ${{ github.ref_name }}" --notes-file notes.md

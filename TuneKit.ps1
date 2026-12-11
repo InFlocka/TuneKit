@@ -4,11 +4,11 @@
   Ключи: -SelfTest (проверка без окна), -NoElevate (не запрашивать права администратора),
          -ApplyRecommended (без окна выполнить рекомендуемые пункты вкладки «Оптимизация»; лог — в «Документы\TuneKit»).
 #>
-param([switch]$SelfTest, [switch]$NoElevate, [int]$Tab = 0, [switch]$ApplyRecommended, [switch]$ToolsTest)
+param([switch]$SelfTest, [switch]$NoElevate, [int]$Tab = 0, [switch]$ApplyRecommended, [switch]$ToolsTest, [switch]$SensorTest)
 
 $ErrorActionPreference = 'Continue'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Version = '1.1.0'
+$Version = '1.2.0'
 # TuneKit.exe распаковывает скрипты в %LOCALAPPDATA%\TuneKit\app и передаёт папку для программ (ZenTimings, TestMem5)
 $ToolsDir = $(if ($env:TUNEKIT_TOOLS) { $env:TUNEKIT_TOOLS } else { Join-Path $Here 'tools' })
 
@@ -28,6 +28,19 @@ if (-not (Test-Path $DataDir)) { New-Item -ItemType Directory -Path $DataDir -Fo
 Add-Type -Path (Join-Path $Here 'TuneKit.Engine.cs')
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
 Add-Type -Path (Join-Path $Here 'TuneKit.Tools.cs') -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase
+# Встроенные датчики (LibreHardwareMonitorLib, MPL-2.0): папку lib распаковывает TuneKit.exe (TUNEKIT_LIB),
+# при запуске из исходников — lib рядом со скриптами. Нет библиотеки — работает как раньше (HWiNFO по желанию).
+$LibDir = $(if ($env:TUNEKIT_LIB) { $env:TUNEKIT_LIB } else { Join-Path $Here 'lib' })
+$script:LhmState = 'нет библиотеки датчиков'
+if (Test-Path -LiteralPath (Join-Path $LibDir 'LibreHardwareMonitorLib.dll')) {
+    try {
+        [TuneKit.LibResolver]::Install($LibDir)
+        Add-Type -Path (Join-Path $LibDir 'LibreHardwareMonitorLib.dll')
+        Add-Type -Path (Join-Path $Here 'TuneKit.Sensors.cs') -ReferencedAssemblies (Join-Path $LibDir 'LibreHardwareMonitorLib.dll')
+        $script:LhmState = 'ok'
+    }
+    catch { $script:LhmState = "библиотека датчиков не загрузилась: $($_.Exception.Message)" }
+}
 
 # =====================================================================
 #  Вспомогательное
@@ -526,6 +539,7 @@ function Invoke-Tweaks($Selected) {
 . (Join-Path $Here 'TuneKit.Optimize.ps1')
 . (Join-Path $Here 'TuneKit.Tools.ps1')
 . (Join-Path $Here 'TuneKit.Measure.ps1')
+. (Join-Path $Here 'TuneKit.Update.ps1')
 
 # =====================================================================
 #  4. Инструкция по BIOS
@@ -804,6 +818,34 @@ if ($ToolsTest) {
     exit
 }
 
+if ($SensorTest) {
+    # Проверка встроенных датчиков (нужны права администратора): что видит библиотека и что получает TuneKit
+    $slog = Join-Path $DataDir 'sensortest.log'
+    $out = New-Object Text.StringBuilder
+    function S([string]$t) { [void]$out.AppendLine(("{0:HH:mm:ss}  {1}" -f (Get-Date), $t)) }
+    S "TuneKit $Version, администратор: $IsAdmin, библиотека: $script:LhmState, папка: $LibDir"
+    if ($script:LhmState -eq 'ok') {
+        S "Драйвер PawnIO установлен: $([TuneKit.LhmSensors]::PawnIoInstalled())"
+        [TuneKit.LhmSensors]::Start()
+        for ($k = 0; $k -lt 20 -and -not [TuneKit.LhmSensors]::Ready; $k++) { Start-Sleep -Milliseconds 500 }
+        S "Состояние: $([TuneKit.LhmSensors]::Status)"
+        $m = New-Object TuneKit.SensorMonitor 3400
+        [TuneKit.SensorMonitor]::External = [TuneKit.LhmSensors]::Provider()
+        $m.Start(); Start-Sleep 4
+        S ("Монитор: источник ЦП '{0}', темп {1} °C, мощность {2} Вт, V {3}, PPT {4}%, TDC {5}% ({6} А), EDC {7}% ({8} А); ГП: темп {9}, мощн {10}, NVML {11}, из TuneKit {12}" -f $m.CpuSensorSource, $m.CpuTemp, $m.CpuPower, $m.CpuVolt, $m.PptPct, $m.TdcPct, $m.CpuTdcA, $m.EdcPct, $m.CpuEdcA, $m.GpuTemp, $m.GpuPower, $m.HasNvml, $m.GpuFromLhm)
+        $rec = New-Object TuneKit.BuiltinRecorder $m, $true
+        $rec.Start(); Start-Sleep 4
+        $f = $rec.Stop((Join-Path $DataDir 'sensortest-session.csv'))
+        S "Запись: строк $($rec.Rows), файл $f"
+        if ($f) { try { S ("Анализ записи:`r`n" + (Analyze-HwinfoCsv $f $null)) } catch { S "Анализ: СБОЙ $($_.Exception.Message)" } }
+        $m.Stop()
+        S ("Все датчики библиотеки:`r`n" + [TuneKit.LhmSensors]::Report())
+        [TuneKit.LhmSensors]::Stop()
+    }
+    [IO.File]::WriteAllText($slog, $out.ToString(), (New-Object Text.UTF8Encoding $true))
+    exit
+}
+
 if ($ApplyRecommended) {
     $alog = Join-Path $DataDir ("apply-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
     function Write-ApplyLog([string]$s) { Add-Content -Path $alog -Value ("{0:HH:mm:ss}  {1}" -f (Get-Date), $s) -Encoding UTF8 }
@@ -880,7 +922,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="TuneKit — анализ, тесты и настройка ПК для игр" Width="1180" Height="820"
-        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="13" Background="#14161B" Foreground="#E6E8EC">
+        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="13" Background="#101217" Foreground="#E6E8EC" MinWidth="980" MinHeight="640">
   <Window.Resources>
     <SolidColorBrush x:Key="Bg" Color="#14161B"/>
     <SolidColorBrush x:Key="Card" Color="#1D2027"/>
@@ -920,16 +962,28 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
     </Style>
     <Style TargetType="ProgressBar"><Setter Property="Background" Value="#2A2F3A"/><Setter Property="Foreground" Value="#3B82F6"/><Setter Property="BorderThickness" Value="0"/></Style>
     <Style TargetType="StatusBar"><Setter Property="Background" Value="#1D2027"/><Setter Property="Foreground" Value="#9AA3AF"/></Style>
-    <Style TargetType="TabControl"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="0"/></Style>
+    <Style TargetType="TabControl">
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabControl">
+        <DockPanel>
+          <Border DockPanel.Dock="Left" Width="218" Background="#14161C" BorderBrush="#232833" BorderThickness="0,0,1,0">
+            <StackPanel IsItemsHost="True" Margin="8,10,8,8"/>
+          </Border>
+          <ContentPresenter ContentSource="SelectedContent" Margin="10,8,8,4"/>
+        </DockPanel>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
     <Style TargetType="TabItem">
       <Setter Property="Foreground" Value="#9AA3AF"/><Setter Property="FontSize" Value="13.5"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
-        <Border x:Name="Bd" Background="Transparent" BorderThickness="0,0,0,2" BorderBrush="Transparent" Padding="14,8" Margin="0,0,2,4" Cursor="Hand">
-          <ContentPresenter ContentSource="Header"/>
+        <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="10,8" Margin="0,1" Cursor="Hand">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock x:Name="Ic" Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" Width="24" VerticalAlignment="Center" Foreground="#6B7380"/>
+            <ContentPresenter ContentSource="Header" VerticalAlignment="Center" Margin="4,0,0,0"/>
+          </StackPanel>
         </Border>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#E6E8EC"/></Trigger>
-          <Trigger Property="IsSelected" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="#3B82F6"/><Setter TargetName="Bd" Property="Background" Value="#1D2027"/><Setter Property="Foreground" Value="#FFFFFF"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#1A1E26"/><Setter Property="Foreground" Value="#E6E8EC"/></Trigger>
+          <Trigger Property="IsSelected" Value="True"><Setter TargetName="Bd" Property="Background" Value="#1E2A44"/><Setter TargetName="Ic" Property="Foreground" Value="#60A5FA"/><Setter Property="Foreground" Value="#FFFFFF"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
@@ -983,9 +1037,27 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
     </Style>
   </Window.Resources>
   <DockPanel>
+    <Border DockPanel.Dock="Top" Background="#14161C" BorderBrush="#232833" BorderThickness="0,0,0,1" Padding="14,8">
+      <DockPanel>
+        <Border DockPanel.Dock="Left" Width="24" Height="24" CornerRadius="6" Background="#3B82F6" VerticalAlignment="Center">
+          <TextBlock Text="TK" FontWeight="SemiBold" FontSize="11" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <TextBlock DockPanel.Dock="Left" Text="TuneKit" FontWeight="SemiBold" FontSize="14" Margin="10,0,6,0" VerticalAlignment="Center"/>
+        <TextBlock x:Name="TxtVer" DockPanel.Dock="Left" Foreground="#6B7380" VerticalAlignment="Center"/>
+        <TextBlock x:Name="TxtHead" DockPanel.Dock="Right" Foreground="#6B7380" VerticalAlignment="Center" Margin="12,0,0,0"/>
+        <Border x:Name="UpdBar" DockPanel.Dock="Right" Visibility="Collapsed" Background="#13301F" BorderBrush="#24553A" BorderThickness="1" CornerRadius="6" Padding="10,3">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Text="&#xE896;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="#7BD69B" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <TextBlock x:Name="TxtUpd" Foreground="#7BD69B" VerticalAlignment="Center"/>
+            <Button x:Name="BtnUpd" Content="Перезапустить и обновить" Padding="10,3" Margin="12,0,0,0"/>
+          </StackPanel>
+        </Border>
+        <Grid/>
+      </DockPanel>
+    </Border>
     <StatusBar DockPanel.Dock="Bottom"><TextBlock x:Name="Status" Text="Нажмите «Сканировать систему»."/></StatusBar>
-    <TabControl x:Name="Tabs" Margin="8,6,8,4">
-      <TabItem Header="Датчики">
+    <TabControl x:Name="Tabs">
+      <TabItem Header="Датчики" Tag="&#xE9D9;">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="4,4,4,8">
             <UniformGrid x:Name="GaugeGrid" Columns="6" Rows="1"/>
@@ -1034,7 +1106,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
             <Border Background="#1D2027" BorderBrush="#2E333D" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="5,4,5,4">
               <DockPanel>
                 <Button x:Name="BtnRec" DockPanel.Dock="Left" Content="● Записать игровую сессию" Margin="0,0,12,0"/>
-                <TextBlock x:Name="TxtRec2" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#9AA3AF" Text="Запустите запись, поиграйте 20–60 минут, нажмите «Остановить» — TuneKit сохранит лог HWiNFO и сам найдёт узкое место (лимиты мощности, температуры, загрузка ГП, FPS)."/>
+                <TextBlock x:Name="TxtRec2" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#9AA3AF" Text="Запустите запись, поиграйте 20–60 минут, нажмите «Остановить» — TuneKit сохранит лог датчиков и сам найдёт узкое место (лимиты мощности, температуры, загрузка ГП; FPS — если запущен HWiNFO)."/>
               </DockPanel>
             </Border>
             <Border x:Name="HwHint" Background="#262B1F" BorderBrush="#4D5A2E" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="5,4,5,0">
@@ -1046,7 +1118,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
           </StackPanel>
         </ScrollViewer>
       </TabItem>
-      <TabItem Header="1. Анализ">
+      <TabItem Header="1. Анализ" Tag="&#xE721;">
         <DockPanel Margin="8">
           <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
             <Button x:Name="BtnScan" Content="Сканировать систему"/>
@@ -1059,7 +1131,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
           </Grid>
         </DockPanel>
       </TabItem>
-      <TabItem Header="2. Тесты">
+      <TabItem Header="2. Тесты" Tag="&#xE945;">
         <DockPanel Margin="8">
           <StackPanel DockPanel.Dock="Top">
             <GroupBox Header="Процессор (проверка PBO и Curve Optimizer)">
@@ -1099,7 +1171,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
           <TextBox x:Name="TxtTest" IsReadOnly="True" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
         </DockPanel>
       </TabItem>
-      <TabItem Header="3. Память">
+      <TabItem Header="3. Память" Tag="&#xE950;">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <Grid Margin="4,4,4,8">
             <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
@@ -1159,7 +1231,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
           </Grid>
         </ScrollViewer>
       </TabItem>
-      <TabItem Header="4. Настройка Windows">
+      <TabItem Header="4. Настройка Windows" Tag="&#xE770;">
         <DockPanel Margin="8">
           <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8" Text="Отметьте, что изменить. Перед применением создаётся точка восстановления Windows и резервная копия всех значений — кнопка «Откатить» вернёт как было. Большинство изменений вступает в силу после перезагрузки. Прерывания: CPU 0 не выбирайте — он занят системой; видеокарта и USB — на разных физических ядрах."/>
           <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,8,0,0">
@@ -1170,7 +1242,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
           <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="PanelTweaks"/></ScrollViewer>
         </DockPanel>
       </TabItem>
-      <TabItem Header="5. Оптимизация">
+      <TabItem Header="5. Оптимизация" Tag="&#xEC4A;">
         <DockPanel Margin="8">
           <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,6" Text="Телеметрия, службы, фоновые задачи, автозагрузка, проверка Windows (SFC/DISM), очистка диска, удаление встроенного мусора. Отмечено рекомендуемое. Перед выполнением — точка восстановления и резервная копия: всё, кроме очистки и удаления приложений, откатывается кнопкой «Откатить». Проверка и очистка идут в фоне — окно можно не закрывать."/>
           <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
@@ -1187,7 +1259,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
           <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="PanelOpt"/></ScrollViewer>
         </DockPanel>
       </TabItem>
-      <TabItem Header="6. BIOS">
+      <TabItem Header="6. BIOS" Tag="&#xE90F;">
         <DockPanel Margin="8">
           <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
             <Button x:Name="BtnBiosSave" Content="Сохранить инструкцию в файл"/>
@@ -1195,7 +1267,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
           <TextBox x:Name="TxtBios" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12.5" VerticalScrollBarVisibility="Auto"/>
         </DockPanel>
       </TabItem>
-      <TabItem Header="7. Замеры">
+      <TabItem Header="7. Замеры" Tag="&#xE9D2;">
         <DockPanel Margin="8">
           <Border DockPanel.Dock="Top" Background="#1D2027" BorderBrush="#2E333D" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
             <StackPanel>
@@ -1223,6 +1295,33 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
           </ScrollViewer>
         </DockPanel>
       </TabItem>
+      <TabItem Header="Настройки" Tag="&#xE713;">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="4" MaxWidth="900" HorizontalAlignment="Left">
+            <GroupBox Header="Обновления">
+              <StackPanel>
+                <TextBlock x:Name="TxtAbout" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                <CheckBox x:Name="ChkAutoUpd" Content="Проверять и скачивать обновления автоматически (устанавливаются при закрытии TuneKit)" Margin="0,0,0,8"/>
+                <WrapPanel>
+                  <Button x:Name="BtnCheckUpd" Content="Проверить обновления"/>
+                  <Button x:Name="BtnReleases" Content="Страница выпусков на GitHub"/>
+                </WrapPanel>
+                <TextBlock x:Name="TxtUpdState" TextWrapping="Wrap" Foreground="#9AA3AF" Margin="0,8,0,0"/>
+              </StackPanel>
+            </GroupBox>
+            <GroupBox Header="Встроенные датчики">
+              <StackPanel>
+                <TextBlock x:Name="TxtSensState" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                <WrapPanel>
+                  <Button x:Name="BtnDriver" Content="Установить драйвер датчиков"/>
+                  <Button x:Name="BtnSensReport" Content="Показать все датчики"/>
+                </WrapPanel>
+                <TextBox x:Name="TxtSensReport" Visibility="Collapsed" IsReadOnly="True" FontFamily="Consolas" FontSize="12" Height="260" Margin="0,8,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
+              </StackPanel>
+            </GroupBox>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
     </TabControl>
   </DockPanel>
 </Window>
@@ -1241,7 +1340,7 @@ if ($env:TUNEKIT_EXE -and (Test-Path -LiteralPath $env:TUNEKIT_EXE)) {
     catch { }
 }
 $ui = @{}
-foreach ($n in 'Tabs', 'Status', 'BtnScan', 'BtnReport', 'TxtInfo', 'TxtRec', 'CmbCpuMin', 'BtnCpuAll', 'CmbCoreSec', 'CmbCoreLoops', 'BtnCpuCore', 'CmbMemPct', 'CmbMemPass', 'BtnMem', 'BtnCsv', 'BtnStop', 'Prog', 'TxtLive', 'TxtTest', 'PanelTweaks', 'BtnApply', 'BtnUndo', 'TxtApply', 'BtnBiosSave', 'TxtBios', 'BtnOptRec', 'BtnOptNone', 'TxtOptCount', 'BtnOptApply', 'BtnOptUndo', 'TxtOptJob', 'TxtOpt', 'PanelOpt', 'GaugeGrid', 'ChartLoad', 'ChartTemp', 'CoreGrid', 'DetailGrid', 'HwHint', 'TxtHwHint', 'BtnHwinfo', 'BtnRec', 'TxtRec2', 'BtnZenRead', 'BtnZenOpen', 'TxtZenHead', 'PanelZen', 'TxtZenNotes', 'CmbTm5', 'BtnTm5Start', 'BtnTm5Stop', 'TmElapsed', 'TmRemain', 'TmErrors', 'TmCycle', 'TmTest', 'TmMB', 'TmProg', 'TxtTm5State', 'TxtTm5Log', 'TxtMemHist', 'TxtMeasName', 'CmbMeasPreset', 'TxtMeasNote', 'BtnMeasure', 'MeasProg', 'TxtMeasState', 'PanelMeasLegend', 'PanelMeasCharts', 'PanelMeasStages', 'TxtMeasStagesHead') { $ui[$n] = $win.FindName($n) }
+foreach ($n in 'Tabs', 'Status', 'BtnScan', 'BtnReport', 'TxtInfo', 'TxtRec', 'CmbCpuMin', 'BtnCpuAll', 'CmbCoreSec', 'CmbCoreLoops', 'BtnCpuCore', 'CmbMemPct', 'CmbMemPass', 'BtnMem', 'BtnCsv', 'BtnStop', 'Prog', 'TxtLive', 'TxtTest', 'PanelTweaks', 'BtnApply', 'BtnUndo', 'TxtApply', 'BtnBiosSave', 'TxtBios', 'BtnOptRec', 'BtnOptNone', 'TxtOptCount', 'BtnOptApply', 'BtnOptUndo', 'TxtOptJob', 'TxtOpt', 'PanelOpt', 'GaugeGrid', 'ChartLoad', 'ChartTemp', 'CoreGrid', 'DetailGrid', 'HwHint', 'TxtHwHint', 'BtnHwinfo', 'BtnRec', 'TxtRec2', 'BtnZenRead', 'BtnZenOpen', 'TxtZenHead', 'PanelZen', 'TxtZenNotes', 'CmbTm5', 'BtnTm5Start', 'BtnTm5Stop', 'TmElapsed', 'TmRemain', 'TmErrors', 'TmCycle', 'TmTest', 'TmMB', 'TmProg', 'TxtTm5State', 'TxtTm5Log', 'TxtMemHist', 'TxtMeasName', 'CmbMeasPreset', 'TxtMeasNote', 'BtnMeasure', 'MeasProg', 'TxtMeasState', 'PanelMeasLegend', 'PanelMeasCharts', 'PanelMeasStages', 'TxtMeasStagesHead', 'TxtVer', 'TxtHead', 'UpdBar', 'TxtUpd', 'BtnUpd', 'TxtAbout', 'ChkAutoUpd', 'BtnCheckUpd', 'BtnReleases', 'TxtUpdState', 'TxtSensState', 'BtnDriver', 'BtnSensReport', 'TxtSensReport') { $ui[$n] = $win.FindName($n) }
 $script:TweakRows = @()
 
 function Set-Status([string]$s) { $ui.Status.Text = $s; $win.Dispatcher.Invoke([Action] {}, [Windows.Threading.DispatcherPriority]::Background) }
@@ -1345,7 +1444,9 @@ function Invoke-Scan {
         $ui.TxtRec.Text = Format-Recs (Get-Recommendations $script:Info)
         $ui.TxtBios.Text = New-BiosGuide $script:Info
         Build-TweaksPanel
+        if ($script:Closing) { return }   # окно уже закрывают — не держим программу (и обновление) лишние секунды
         Set-Status 'Сканирование: службы, автозагрузка, приложения…'
+        if ($script:Closing) { return }
         Build-OptPanel
         Update-IrqTags
         Set-Status "Готово: $(Get-Date -Format 'HH:mm:ss'). Рекомендации — справа, память — вкладка 3, настройки — 4, оптимизация — 5, BIOS — 6, замеры — 7."
@@ -1655,6 +1756,10 @@ function Initialize-Dashboard {
     $baseMhz = 0.0   # нет данных → частота ЦП покажется как «—», а не выдуманная
     try { $baseMhz = [double](Get-CimInstance Win32_Processor | Select-Object -First 1).MaxClockSpeed } catch { }
     $script:Mon = New-Object TuneKit.SensorMonitor $baseMhz
+    # встроенные датчики: нужны права администратора (драйвер PawnIO)
+    if ($script:LhmState -eq 'ok' -and $IsAdmin) {
+        try { [TuneKit.LhmSensors]::Start(); [TuneKit.SensorMonitor]::External = [TuneKit.LhmSensors]::Provider() } catch { $script:LhmState = "датчики не запустились: $($_.Exception.Message)" }
+    }
     $script:Mon.Start()
     $script:IsAmdCpu = $false
     try { $script:IsAmdCpu = [bool]((Get-CimInstance Win32_Processor | Select-Object -First 1).Manufacturer -match 'AMD') } catch { }
@@ -1708,18 +1813,33 @@ function Initialize-Dashboard {
     Update-HwHint
 }
 
-# Подсказка про HWiNFO: разный текст, если он не установлен / установлен, но общая память выключена
+# Текст вместо значения, когда датчиков ЦП нет
+function Get-NoSensorText {
+    if ($script:LhmState -ne 'ok') { return 'нет датчиков' }
+    if (-not $IsAdmin) { return 'нужны права админа' }
+    if ([TuneKit.LhmSensors]::DriverMissing) { return 'нет драйвера датчиков' }
+    if (-not [TuneKit.LhmSensors]::Ready) { return 'запускаются…' }
+    'нет данных'
+}
+
+# Подсказка под датчиками: показывается, только если встроенные датчики не работают
 function Update-HwHint {
-    $installed = [bool](Get-ToolPath 'HWiNFO')
-    if ($installed -eq $script:HwInstalled -and $null -ne $script:HwInstalled) { return }
-    $script:HwInstalled = $installed
-    if ($installed) {
-        $ui.BtnHwinfo.Content = 'Запустить HWiNFO'
-        $ui.TxtHwHint.Text = 'Температура и мощность процессора (на Ryzen — ещё лимиты PBO), а для видеокарт AMD/Intel — их температура и мощность берутся из HWiNFO (Windows сама их не отдаёт). Нажмите «Запустить HWiNFO» — он откроется сразу с датчиками. Один раз включите в нём общую память: шестерёнка «Настройки» внизу окна датчиков → кнопка «Основные параметры» → вкладка «Общие / Интерфейс» → галочка «Поддержка совместно используемой памяти» (Shared Memory Support) → OK. Остальные датчики работают без HWiNFO.'
-    }
-    else {
-        $ui.BtnHwinfo.Content = 'Установить HWiNFO'
-        $ui.TxtHwHint.Text = 'HWiNFO не установлен — без него не будет температуры и мощности процессора, а у видеокарт AMD/Intel — их температуры и мощности (на месте этих значений «—»), и не будет записи игровой сессии. Всё остальное работает. Нажмите «Установить HWiNFO» — TuneKit сам поставит официальный бесплатный пакет через winget (около минуты). Встроить HWiNFO в TuneKit нельзя по его лицензии.'
+    $m = $script:Mon
+    $key = if ($m -and $m.HasCpuSensors) { 'ok' }
+           elseif ($script:LhmState -ne 'ok') { 'nolib' }
+           elseif (-not $IsAdmin) { 'noadmin' }
+           elseif ([TuneKit.LhmSensors]::DriverMissing) { 'nodriver' }
+           elseif (-not [TuneKit.LhmSensors]::Ready) { 'wait' }
+           else { 'nodata' }
+    if ($key -eq $script:HintKey) { return }
+    $script:HintKey = $key
+    $ui.HwHint.Visibility = $(if ($key -in 'ok', 'wait') { 'Collapsed' } else { 'Visible' })
+    $hw = [bool](Get-ToolPath 'HWiNFO')
+    switch ($key) {
+        'nodriver' { $ui.BtnHwinfo.Content = 'Установить драйвер датчиков'; $ui.TxtHwHint.Text = 'Для температуры, мощности и напряжения процессора нужен драйвер PawnIO (подписанный, с открытым кодом). Обычно его ставит установщик TuneKit. Нажмите кнопку — TuneKit поставит официальный пакет сам, около минуты.' }
+        'noadmin' { $ui.BtnHwinfo.Content = 'Перезапустить от администратора'; $ui.TxtHwHint.Text = 'Датчики процессора читаются только с правами администратора. Запустите TuneKit обычным способом (ярлык или TuneKit.exe) — он сам запросит права.' }
+        'nolib' { $ui.BtnHwinfo.Content = $(if ($hw) { 'Запустить HWiNFO' } else { 'Скачать TuneKit' }); $ui.TxtHwHint.Text = "Встроенные датчики недоступны ($script:LhmState). Установите TuneKit с GitHub (TuneKit-Setup.exe)$(if ($hw) { ' или запустите HWiNFO с общей памятью' })." }
+        default { $ui.BtnHwinfo.Content = $(if ($hw) { 'Запустить HWiNFO' } else { 'Показать все датчики' }); $ui.TxtHwHint.Text = "Процессор не отдал температуру и мощность встроенным датчикам (состояние: $([TuneKit.LhmSensors]::Status)).$(if ($hw) { ' Можно запустить HWiNFO с общей памятью — TuneKit возьмёт данные из него.' } else { ' Список того, что удалось прочитать, — на странице «Настройки».' })" }
     }
 }
 
@@ -1741,7 +1861,8 @@ function Update-Dashboard {
     if (-not $m -or $m.Samples -lt 1) { return }
     $ci = [Globalization.CultureInfo]::CurrentCulture
     Set-Gauge $script:G.CpuLoad $m.CpuLoad (Format-Num $m.CpuLoad) "$(Format-Num $m.CpuMHz) МГц"
-    Set-Gauge $script:G.CpuTemp $m.CpuTemp (Format-Num $m.CpuTemp) $(if ($m.HasHwinfo) { if (-not [double]::IsNaN($m.CpuVolt)) { "$(Format-Num $m.CpuVolt '0.000') В" } else { 'HWiNFO' } } else { 'нужен HWiNFO' })
+    $noSens = Get-NoSensorText
+    Set-Gauge $script:G.CpuTemp $m.CpuTemp (Format-Num $m.CpuTemp) $(if ($m.HasCpuSensors) { if (-not [double]::IsNaN($m.CpuVolt)) { "$(Format-Num $m.CpuVolt '0.000') В" } else { $m.CpuSensorSource } } else { $noSens })
     # шкала мощности ЦП: лимит, вычисленный из HWiNFO (мощность / % от лимита PPT), иначе — по максимуму, который видели
     $pw = $m.CpuPower
     if (-not [double]::IsNaN($pw)) {
@@ -1749,21 +1870,21 @@ function Update-Dashboard {
         $want = [math]::Max(65.0, [math]::Ceiling([math]::Max([double]$lim, $pw * 1.15) / 25.0) * 25.0)
         if ($want -gt $script:G.CpuPow.Max) { $script:G.CpuPow.Max = $want; $script:G.CpuPow.Last = -1 }
     }
-    Set-Gauge $script:G.CpuPow $pw (Format-Num $pw) $(if (-not [double]::IsNaN($m.PptPct)) { "лимит PPT: $(Format-Num $m.PptPct)%" } elseif (-not $m.HasHwinfo) { 'нужен HWiNFO' } else { "шкала до $($script:G.CpuPow.Max) Вт" })
-    $gpuAny = $m.HasNvml -or $m.HasPdhGpu -or $m.GpuFromHwinfo
+    Set-Gauge $script:G.CpuPow $pw (Format-Num $pw) $(if (-not [double]::IsNaN($m.PptPct)) { "лимит PPT: $(Format-Num $m.PptPct)%" } elseif (-not $m.HasCpuSensors) { $noSens } else { "шкала до $($script:G.CpuPow.Max) Вт" })
+    $gpuAny = $m.HasNvml -or $m.HasPdhGpu -or $m.GpuFromHwinfo -or $m.GpuFromLhm
     Set-Gauge $script:G.GpuLoad $m.GpuLoad (Format-Num $m.GpuLoad) $(if (-not [double]::IsNaN($m.GpuMHz)) { "$(Format-Num $m.GpuMHz) МГц" } elseif ($gpuAny) { ' ' } else { 'нет данных' })
-    Set-Gauge $script:G.GpuTemp $m.GpuTemp (Format-Num $m.GpuTemp) $(if (-not [double]::IsNaN($m.GpuPower)) { "$(Format-Num $m.GpuPower) Вт" } elseif (-not $m.HasNvml -and -not $m.HasHwinfo) { 'нужен HWiNFO' } else { ' ' })
+    Set-Gauge $script:G.GpuTemp $m.GpuTemp (Format-Num $m.GpuTemp) $(if (-not [double]::IsNaN($m.GpuPower)) { "$(Format-Num $m.GpuPower) Вт" } elseif (-not $m.HasNvml -and -not $m.GpuFromHwinfo -and -not $m.GpuFromLhm) { $noSens } else { ' ' })
     Set-Gauge $script:G.Ram $m.RamLoad (Format-Num $m.RamLoad) "$(Format-Num $m.RamUsedGB '0.0') / $(Format-Num $m.RamTotalGB '0.0') ГБ"
     $cl = $m.CoreLoad
     for ($c = 0; $c -lt [math]::Min($cl.Length, $script:CoreBars.Count); $c++) {
         $b = $script:CoreBars[$c]; $b.Fill.Height = [math]::Round($script:BarH * $cl[$c] / 100); $b.Pct.Text = [string][int]$cl[$c]
     }
-    $hwTxt = if ($m.HasHwinfo) { $null } else { 'нужен HWiNFO' }
+    $hwTxt = if ($m.HasCpuSensors) { $null } else { $noSens }
     $script:Det['ЦП частота'].Text = "$(Format-Num $m.CpuMHz) МГц (средняя по ядрам)"
-    $script:Det['ЦП лимиты PBO'].Text = $(if (-not $script:IsAmdCpu) { 'есть только у AMD Ryzen' } elseif ($hwTxt) { $hwTxt } elseif ([double]::IsNaN($m.PptPct)) { 'HWiNFO их не показывает' } else { "PPT $(Format-Num $m.PptPct)%  ·  TDC $(Format-Num $m.TdcPct)%  ·  EDC $(Format-Num $m.EdcPct)%" })
+    $script:Det['ЦП лимиты PBO'].Text = $(if (-not $script:IsAmdCpu) { 'есть только у AMD Ryzen' } elseif ($hwTxt) { $hwTxt } elseif ([double]::IsNaN($m.PptPct)) { if (-not [double]::IsNaN($m.CpuTdcA)) { "TDC $(Format-Num $m.CpuTdcA) А$(if (-not [double]::IsNaN($m.CpuEdcA)) { "  ·  EDC $(Format-Num $m.CpuEdcA) А" })  (лимиты этот процессор не отдаёт)" } else { 'процессор не отдаёт' } } else { "PPT $(Format-Num $m.PptPct)%  ·  TDC $(Format-Num $m.TdcPct)%$(if (-not [double]::IsNaN($m.EdcPct)) { "  ·  EDC $(Format-Num $m.EdcPct)%" })  от лимита" })
     $script:Det['ЦП напряжение'].Text = $(if ($hwTxt) { $hwTxt } else { "$(Format-Num $m.CpuVolt '0.000') В" })
-    $script:Det['ГП частота'].Text = $(if ($m.HasNvml) { "ядро $(Format-Num $m.GpuMHz) МГц  ·  память $(Format-Num $m.GpuMemMHz) МГц" } elseif (-not [double]::IsNaN($m.GpuMHz)) { "ядро $(Format-Num $m.GpuMHz) МГц (HWiNFO)" } else { '—' })
-    $script:Det['ГП мощность'].Text = $(if ([double]::IsNaN($m.GpuPower)) { '—' } elseif ($m.HasNvml) { "$(Format-Num $m.GpuPower '0.0') Вт" } else { "$(Format-Num $m.GpuPower '0.0') Вт ($($m.GpuPowerLabel), HWiNFO)" })
+    $script:Det['ГП частота'].Text = $(if ($m.HasNvml) { "ядро $(Format-Num $m.GpuMHz) МГц  ·  память $(Format-Num $m.GpuMemMHz) МГц" } elseif (-not [double]::IsNaN($m.GpuMHz)) { "ядро $(Format-Num $m.GpuMHz) МГц ($(if ($m.GpuFromHwinfo) { 'HWiNFO' } else { 'TuneKit' }))" } else { '—' })
+    $script:Det['ГП мощность'].Text = $(if ([double]::IsNaN($m.GpuPower)) { '—' } elseif ($m.HasNvml) { "$(Format-Num $m.GpuPower '0.0') Вт" } elseif ($m.GpuFromHwinfo) { "$(Format-Num $m.GpuPower '0.0') Вт ($($m.GpuPowerLabel), HWiNFO)" } else { "$(Format-Num $m.GpuPower '0.0') Вт" })
     $vt = $m.VramTotalMB; if ([double]::IsNaN($vt) -and $script:Info -and $script:Info.GpuVramMB) { $vt = [double]$script:Info.GpuVramMB }
     $script:Det['Видеопамять'].Text = $(if ([double]::IsNaN($m.VramUsedMB)) { '—' } elseif ([double]::IsNaN($vt)) { "занято $(Format-Num ($m.VramUsedMB / 1024) '0.0') ГБ" } else { "$(Format-Num ($m.VramUsedMB / 1024) '0.0') из $(Format-Num ($vt / 1024) '0.0') ГБ" })
     $script:Det['Вентилятор ГП'].Text = $(if ($m.HasNvml -and -not [double]::IsNaN($m.GpuFan)) { if ($m.GpuFan -eq 0) { '0% — стоит, в простое это норма' } else { "$(Format-Num $m.GpuFan)%" } } else { '—' })
@@ -1771,7 +1892,7 @@ function Update-Dashboard {
     $script:Det['Сеть'].Text = "↓ $(Format-Num ($m.NetDownKBs / 1024) '0.00') МБ/с   ↑ $(Format-Num ($m.NetUpKBs / 1024) '0.00') МБ/с"
     $script:Det['Диски'].Text = "чтение $(Format-Num $m.DiskReadMBs '0.0') МБ/с   запись $(Format-Num $m.DiskWriteMBs '0.0') МБ/с"
     $ui.HwHint.Visibility = $(if ($m.HasHwinfo) { 'Collapsed' } else { 'Visible' })
-    if (-not $m.HasHwinfo -and ($m.Samples % 5) -eq 0) { Update-HwHint }
+    if (($m.Samples % 2) -eq 0) { Update-HwHint }
     Update-Chart $script:ChLoad @($m.Snapshot('cpu'), $m.Snapshot('gpu'))
     Update-Chart $script:ChTemp @($m.Snapshot('cputemp'), $m.Snapshot('gputemp'))
 }
@@ -1986,9 +2107,12 @@ function Complete-ZenRead {
 }
 
 $ui.BtnHwinfo.Add_Click({
-        if (-not (Get-ToolPath 'HWiNFO') -and -not (Test-ToolJob 'HWiNFO') -and -not $script:HwWingetTried) { $script:HwWingetTried = $true; Start-ToolJob 'HWiNFO'; $ui.BtnHwinfo.Content = 'Устанавливаю…'; Set-Status 'Устанавливаю HWiNFO через winget (официальный пакет), около минуты…'; return }
-        if (Test-ToolJob 'HWiNFO') { return }
-        if (-not (Get-ToolPath 'HWiNFO')) { $ui.BtnHwinfo.Content = 'Сайт HWiNFO'; Start-Process 'https://www.hwinfo.com/download/'; Set-Status 'Откройте сайт HWiNFO, установите программу и нажмите кнопку ещё раз.'; return }
+        switch ($script:HintKey) {
+            'nodriver' { Start-DriverInstall; $ui.BtnHwinfo.Content = 'Устанавливаю…'; return }
+            'noadmin' { if ($env:TUNEKIT_EXE) { Start-Process -FilePath $env:TUNEKIT_EXE }; $win.Close(); return }
+        }
+        if ($ui.BtnHwinfo.Content -eq 'Скачать TuneKit') { Start-Process 'https://github.com/InFlocka/TuneKit/releases/latest'; return }
+        if ($ui.BtnHwinfo.Content -eq 'Показать все датчики') { $ui.Tabs.SelectedIndex = 8; Show-SensorReport; return }
         $m = Start-HwinfoForTuneKit
         Set-Status $m
         $script:HwWaitUntil = (Get-Date).AddSeconds(45)
@@ -2000,7 +2124,7 @@ $ui.BtnRec.Add_Click({
             $f = Join-Path $DataDir ("session-{0}.csv" -f (Get-Date -Format 'yyyyMMdd-HHmm'))
             $saved = $script:Rec.Stop($f)
             $ui.BtnRec.Content = '● Записать игровую сессию'
-            if (-not $saved) { $ui.TxtRec2.Text = 'Запись пустая — HWiNFO не отдавал данные.'; return }
+            if (-not $saved) { $ui.TxtRec2.Text = 'Запись пустая — датчики не отдавали данные.'; return }
             $ui.TxtRec2.Text = "Сохранено: $f"
             try {
                 $a = Analyze-HwinfoCsv $f $script:Info
@@ -2013,15 +2137,13 @@ $ui.BtnRec.Add_Click({
             catch { $ui.TxtRec2.Text = "Сохранено: $f. Анализ не удался: $($_.Exception.Message)" }
             return
         }
-        if (-not [TuneKit.HwRecorder]::Available() -and -not (Get-ToolPath 'HWiNFO')) {
-            [Windows.MessageBox]::Show("Для записи игровой сессии нужен HWiNFO — он не установлен.`n`nНажмите «Установить HWiNFO» внизу вкладки «Датчики» (около минуты), затем «Запустить HWiNFO» и включите в нём общую память (подсказка там же).", 'TuneKit — запись сессии') | Out-Null
+        # HWiNFO с общей памятью запущен — пишем его полный лог (там больше датчиков и FPS), иначе — встроенные датчики
+        if ([TuneKit.HwRecorder]::Available()) { $script:Rec = New-Object TuneKit.HwRecorder }
+        elseif ($script:Mon -and ($script:Mon.HasCpuSensors -or $script:Mon.HasNvml -or $script:Mon.GpuFromLhm)) { $script:Rec = New-Object TuneKit.BuiltinRecorder $script:Mon, $script:IsAmdCpu }
+        else {
+            [Windows.MessageBox]::Show("Датчики процессора и видеокарты сейчас не отдают данные ($(Get-NoSensorText)), записывать нечего.`n`nПодсказка — внизу вкладки «Датчики».", 'TuneKit — запись сессии') | Out-Null
             return
         }
-        if (-not [TuneKit.HwRecorder]::Available()) {
-            [Windows.MessageBox]::Show("HWiNFO не отдаёт данные.`n`n1) Нажмите «Запустить HWiNFO».`n2) Включите в нём общую память (один раз): в окне датчиков — шестерёнка «Настройки» внизу окна датчиков → кнопка «Основные параметры» → вкладка «Общие / Интерфейс» → галочка «Поддержка совместно используемой памяти» (Shared Memory Support) → OK.`n`nПотом снова нажмите «Записать игровую сессию».", 'TuneKit — запись сессии') | Out-Null
-            return
-        }
-        $script:Rec = New-Object TuneKit.HwRecorder
         $script:Rec.Start()
         $ui.BtnRec.Content = '■ Остановить и проанализировать'
     })
@@ -2030,6 +2152,8 @@ function Update-ToolsTick {
     if ($script:Zen) { if ($script:Zen.Running) { $ui.TxtZenHead.Text = $script:Zen.Status } else { Complete-ZenRead } }
     if ($script:Tm5 -and -not $script:Tm5.Done) { Update-Tm5 }
     if ($script:ToolJobs.Count) { try { Update-ToolJobs } catch { } }
+    try { Update-UpdTick } catch { }
+    try { Update-SettingsTab } catch { }
     try { Update-MeasureTick } catch { $script:MeasPending = $null; $script:Bench = $null; $ui.BtnMeasure.Content = '▶ Сделать замер (~1,5 мин)'; $ui.TxtMeasState.Text = "Замер прерван ошибкой: $($_.Exception.Message)" }
     if ($script:Rec -and $script:Rec.Running) {
         $el = (Get-Date) - $script:Rec.Started
@@ -2042,6 +2166,36 @@ function Update-ToolsTick {
             [Windows.MessageBox]::Show("HWiNFO запущен, но общая память в нём выключена — TuneKit не видит его датчики.`n`nВключите один раз: в окне датчиков HWiNFO: шестерёнка «Настройки» внизу окна датчиков → кнопка «Основные параметры» → вкладка «Общие / Интерфейс» → галочка «Поддержка совместно используемой памяти» (Shared Memory Support) → OK.`n`nВ бесплатной версии HWiNFO эта функция сама выключается через 12 часов — тогда включите её снова.", 'TuneKit — HWiNFO') | Out-Null
         }
     }
+}
+
+# ---- верхняя панель и страница «Настройки» ----
+$ui.TxtVer.Text = $Version
+try { $ci0 = Get-CimInstance Win32_Processor | Select-Object -First 1; $g0 = @(Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Basic|Remote|Virtual' } | Select-Object -ExpandProperty Name)
+    $ui.TxtHead.Text = (@(($ci0.Name -replace '\s+', ' ' -replace '(?i)\s*\d+-Core Processor', '' -replace '\(R\)|\(TM\)', '').Trim()) + $g0 | Where-Object { $_ }) -join '  ·  ' } catch { }
+$script:InstallDir = Get-TkInstallDir
+$ui.TxtAbout.Text = "TuneKit $Version. " + $(if ($script:InstallDir) { "Установлен в $script:InstallDir — обновления ставятся поверх, настройки и замеры сохраняются." } else { 'Запущен отдельным файлом, без установки. Первое обновление установит TuneKit в Program Files (ярлык в «Пуске»).' })
+$ui.ChkAutoUpd.IsChecked = (Get-TkSettings).AutoUpdate
+$ui.ChkAutoUpd.Add_Click({ $st = Get-TkSettings; $st.AutoUpdate = [bool]$ui.ChkAutoUpd.IsChecked; Save-TkSettings $st; if ($st.AutoUpdate) { Start-UpdateCheck } })
+$ui.BtnCheckUpd.Add_Click({ Start-UpdateCheck -Manual })
+$ui.BtnReleases.Add_Click({ Start-Process 'https://github.com/InFlocka/TuneKit/releases' })
+$ui.BtnUpd.Add_Click({ if (Invoke-UpdateInstall -Relaunch) { $win.Close() } })
+$ui.BtnDriver.Add_Click({ Start-DriverInstall; $ui.BtnDriver.Content = 'Устанавливаю…' })
+function Show-SensorReport {
+    $ui.TxtSensReport.Visibility = 'Visible'
+    $ui.TxtSensReport.Text = $(if ($script:LhmState -eq 'ok') { [TuneKit.LhmSensors]::Report() } else { $script:LhmState })
+}
+$ui.BtnSensReport.Add_Click({ Show-SensorReport })
+Set-UpdText $(if ((Get-TkSettings).AutoUpdate) { 'Проверка при запуске…' } else { 'Автообновление выключено.' })
+function Update-SettingsTab {
+    if ($ui.Tabs.SelectedIndex -ne 8 -and $script:SensKey) { return }
+    $drv = $false; $st = $script:LhmState
+    if ($script:LhmState -eq 'ok') { $drv = [TuneKit.LhmSensors]::PawnIoInstalled(); $st = [TuneKit.LhmSensors]::Status }
+    $k = "$st|$drv|$([bool]$script:DrvJob)"
+    if ($k -eq $script:SensKey) { return }
+    $script:SensKey = $k
+    $ui.TxtSensState.Text = "Состояние: $st. Драйвер PawnIO: $(if ($drv) { 'установлен' } else { 'не установлен' }). Права администратора: $(if ($IsAdmin) { 'есть' } else { 'нет' }).`nТемпература, мощность и напряжение процессора, лимиты PBO на Ryzen и датчики видеокарт AMD/Intel читаются самим TuneKit (библиотека LibreHardwareMonitor). HWiNFO не нужен; если он запущен с общей памятью, TuneKit берёт данные из него."
+    $ui.BtnDriver.Visibility = $(if ($drv -or $script:LhmState -ne 'ok') { 'Collapsed' } else { 'Visible' })
+    if (-not $script:DrvJob) { $ui.BtnDriver.Content = 'Установить драйвер датчиков' }
 }
 
 Initialize-MemoryTab
@@ -2063,10 +2217,22 @@ $dashTimer.Add_Tick({ if ($ui.Tabs.SelectedIndex -eq 0) { try { Update-Dashboard
 $dashTimer.Start()
 
 $win.Add_Closing({
+        $script:Closing = $true
         if ($script:ActiveTest) { $script:Cpu.StopRequested = $true; $script:Mem.StopRequested = $true }
         if ($script:Mon) { $script:Mon.Stop() }
+        if ($script:LhmState -eq 'ok') { try { [TuneKit.LhmSensors]::Stop() } catch { } }
+        # скачанное обновление ставится тихо после закрытия окна
+        if (-not $SelfTest) { try { [void](Invoke-UpdateInstall) } catch { } }
         if ($script:Tm5Watch) { $script:Tm5Watch.Stop() }
         if ($script:Rec -and $script:Rec.Running) { [void]$script:Rec.Stop((Join-Path $DataDir ("session-{0}.csv" -f (Get-Date -Format 'yyyyMMdd-HHmm')))) }
     })
-$win.Add_ContentRendered({ Invoke-Scan; $ui.Tabs.SelectedIndex = [math]::Max(0, [math]::Min(7, $Tab)); if (-not $SelfTest) { try { Start-ToolAutoInstall } catch { } } })
+$win.Add_ContentRendered({
+        $ui.Tabs.SelectedIndex = [math]::Max(0, [math]::Min(8, $Tab))
+        # фоновые загрузки — до сканирования: оно долгое, а обновление должно успеть скачаться
+        if (-not $SelfTest) {
+            if ((Get-TkSettings).AutoUpdate) { try { Start-UpdateCheck } catch { } }
+            try { Start-ToolAutoInstall } catch { }
+        }
+        Invoke-Scan
+    })
 [void]$win.ShowDialog()

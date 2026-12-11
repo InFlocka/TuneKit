@@ -30,20 +30,30 @@ namespace TuneKitLauncher
 
         static readonly string[] Files = {
             "TuneKit.ps1", "TuneKit.Engine.cs", "TuneKit.Tools.cs", "TuneKit.Tools.ps1",
-            "TuneKit.Optimize.ps1", "TuneKit.Measure.ps1", "README.txt"
+            "TuneKit.Optimize.ps1", "TuneKit.Measure.ps1", "TuneKit.Update.ps1", "TuneKit.Sensors.cs", "README.txt"
         };
 
         [STAThread]
         static int Main(string[] args)
         {
+            // Мьютекс «TuneKit работает»: установщик обновления ждёт, пока TuneKit закроется (TuneKit.iss)
+            bool created;
+            using (var running = new System.Threading.Mutex(false, "TuneKitLauncher", out created))
+                return Run(args);
+        }
+
+        static int Run(string[] args)
+        {
             string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TuneKit");
-            string appDir;
+            string appDir, libDir = null;
             try { appDir = Extract(root); }
             catch (Exception ex)
             {
                 Fail("Не удалось распаковать TuneKit в\n" + root + "\n\n" + ex.Message);
                 return 1;
             }
+
+            try { libDir = ExtractLib(root); } catch { } // без библиотеки TuneKit работает, только без встроенных датчиков
 
             string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
             if (!File.Exists(ps))
@@ -68,6 +78,7 @@ namespace TuneKitLauncher
             psi.EnvironmentVariables["TUNEKIT_TOOLS"] = Path.Combine(root, "tools");
             psi.EnvironmentVariables["TUNEKIT_EXE"] = Application.ExecutablePath;
             psi.EnvironmentVariables["TUNEKIT_VERSION"] = Version;
+            if (libDir != null) psi.EnvironmentVariables["TUNEKIT_LIB"] = libDir;
 
             var err = new StringBuilder();
             DateTime started = DateTime.Now;
@@ -146,6 +157,50 @@ namespace TuneKitLauncher
                 try { ExtractBundledTool(asm, root, "ZenTimings", "ZenTimings.exe"); } catch { } // не страшно: TuneKit скачает сам
                 return dir;
             }
+        }
+
+        // Библиотека встроенных датчиков (LibreHardwareMonitorLib, MPL-2.0 и её зависимости): ресурсы lib.zip и
+        // lib.version. Распаковывается в lib\<версия>: старая копия может быть занята запущенным TuneKit.
+        static string ExtractLib(string root)
+        {
+            var asm = Assembly.GetExecutingAssembly();
+            string ver;
+            using (Stream vs = asm.GetManifestResourceStream("lib.version"))
+            {
+                if (vs == null) return null;
+                using (var r = new StreamReader(vs)) ver = r.ReadToEnd().Trim();
+            }
+            string libRoot = Path.Combine(root, "lib");
+            string dir = Path.Combine(libRoot, ver);
+            string done = Path.Combine(dir, ".ok");
+            if (!File.Exists(done))
+            {
+                Directory.CreateDirectory(libRoot);
+                string tmp = dir + ".tmp-" + Guid.NewGuid().ToString("N");
+                string zip = tmp + ".zip";
+                try
+                {
+                    using (Stream zs = asm.GetManifestResourceStream("lib.zip"))
+                    using (var f = File.Create(zip)) zs.CopyTo(f);
+                    ZipFile.ExtractToDirectory(zip, tmp);
+                    if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                    Directory.Move(tmp, dir);
+                    File.WriteAllText(done, ver);
+                }
+                finally
+                {
+                    try { File.Delete(zip); } catch { }
+                    try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch { }
+                }
+            }
+            try
+            {
+                foreach (string d in Directory.GetDirectories(libRoot))
+                    if (!string.Equals(Path.GetFileName(d), ver, StringComparison.OrdinalIgnoreCase))
+                        try { Directory.Delete(d, true); } catch { }
+            }
+            catch { }
+            return dir;
         }
 
         // Встроенные программы (сейчас ZenTimings, GPL-3) — распаковываются в tools\<имя>,

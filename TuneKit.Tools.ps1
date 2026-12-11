@@ -214,9 +214,7 @@ function Start-ToolAutoInstall {
     $isRyzen = "$((Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1).Name)" -match 'Ryzen|Threadripper|EPYC|Athlon'
     if (-not (Get-ToolPath 'TM5')) { Start-ToolJob 'TM5' }
     if ($isRyzen -and -not (Get-ToolPath 'ZenTimings')) { Start-ToolJob 'ZenTimings' }
-    # HWiNFO: никаких всплывающих окон при запуске (окно перехватывало клавиатуру — случайная буква отвечала «Да»).
-    # Предложение — кнопкой «Установить HWiNFO» на вкладке «Датчики» и строкой состояния.
-    if (-not (Get-ToolPath 'HWiNFO')) { Set-Status 'HWiNFO не установлен: для температуры и мощности процессора нажмите «Установить HWiNFO» на вкладке «Датчики».' }
+    # HWiNFO больше не нужен: датчики встроены (TuneKit.Sensors.cs). Никаких всплывающих окон при запуске.
 }
 
 function Update-ToolJobs {

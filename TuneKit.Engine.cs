@@ -376,6 +376,12 @@ namespace TuneKit
         public double NetDownKBs = double.NaN, NetUpKBs = double.NaN, DiskReadMBs = double.NaN, DiskWriteMBs = double.NaN;
         public double[] CoreLoad = new double[0];
         public bool HasNvml, HasHwinfo, HasPdhGpu, GpuFromHwinfo;
+        // Встроенные датчики TuneKit (LibreHardwareMonitor, TuneKit.Sensors.cs) — когда HWiNFO не запущен
+        public static Func<double[]> External;
+        public bool HasLhm, GpuFromLhm;
+        public double CpuTdcA = double.NaN, CpuEdcA = double.NaN;
+        public bool HasCpuSensors { get { return HasHwinfo || HasLhm; } }
+        public string CpuSensorSource { get { return HasHwinfo ? "HWiNFO" : HasLhm ? "TuneKit" : ""; } }
         public string GpuName = "", GpuSource = "", GpuPowerLabel = "";
         // logical CPU -> physical core number, and efficiency class (hybrid CPUs: higher = performance core)
         public int[] CoreOf = new int[0];
@@ -643,6 +649,8 @@ namespace TuneKit
                 }
                 CpuTemp = temp; CpuPower = pw; PptPct = ppt; TdcPct = tdc; EdcPct = edc; CpuVolt = v;
                 HasHwinfo = !double.IsNaN(temp) || !double.IsNaN(pw);
+                if (!HasHwinfo) { ApplyExternal(); return; }   // HWiNFO запущен, но без нужных датчиков
+                HasLhm = false; GpuFromLhm = false; CpuTdcA = CpuEdcA = double.NaN;
                 // GPU without NVML (AMD / Intel): take temperature, power and clock from HWiNFO
                 GpuFromHwinfo = !HasNvml && (!double.IsNaN(gT) || !double.IsNaN(gP) || !double.IsNaN(gC));
                 if (!HasNvml)
@@ -659,6 +667,27 @@ namespace TuneKit
             HasHwinfo = false; GpuFromHwinfo = false;
             CpuTemp = CpuPower = PptPct = TdcPct = EdcPct = CpuVolt = double.NaN;
             if (!HasNvml) { GpuTemp = GpuPower = GpuMHz = double.NaN; if (!HasPdhGpu) GpuLoad = double.NaN; }
+            ApplyExternal();
+        }
+
+        // Значения встроенных датчиков (порядок индексов — в TuneKit.Sensors.cs)
+        private void ApplyExternal()
+        {
+            HasLhm = false; GpuFromLhm = false; CpuTdcA = CpuEdcA = double.NaN;
+            Func<double[]> f = External;
+            if (f == null) return;
+            double[] v;
+            try { v = f(); } catch { return; }
+            if (v == null || v.Length < 12) return;
+            CpuTemp = v[0]; CpuPower = v[1]; PptPct = v[2]; TdcPct = v[3]; EdcPct = v[4]; CpuVolt = v[5];
+            CpuTdcA = v[10]; CpuEdcA = v[11];
+            HasLhm = !double.IsNaN(v[0]) || !double.IsNaN(v[1]);
+            if (!HasNvml && (!double.IsNaN(v[6]) || !double.IsNaN(v[7]) || !double.IsNaN(v[8])))
+            {
+                GpuFromLhm = true;
+                GpuTemp = v[6]; GpuPower = v[7]; GpuMHz = v[8]; GpuPowerLabel = "датчик TuneKit";
+                if (!HasPdhGpu) GpuLoad = v[9];
+            }
         }
 
         private void ReadNvml()
@@ -1012,6 +1041,104 @@ namespace TuneKit
             double[] v = new double[3];
             for (int r = 0; r < 3; r++) { if (Cancel) return; v[r] = CpuRun(Threads, 4000); if (r < 2) Sleep(500); }
             Add("cpuN", "Процессор", "Процессор, все потоки", "очков", true, v);
+        }
+    }
+
+    // Библиотеки встроенных датчиков (папка lib): подбираем зависимости по имени, без app.config
+    public static class LibResolver
+    {
+        static string dir;
+        public static void Install(string d)
+        {
+            if (dir != null) return;
+            dir = d;
+            AppDomain.CurrentDomain.AssemblyResolve += Resolve;
+        }
+        static System.Reflection.Assembly Resolve(object sender, ResolveEventArgs e)
+        {
+            try
+            {
+                string n = new System.Reflection.AssemblyName(e.Name).Name;
+                string p = System.IO.Path.Combine(dir, n + ".dll");
+                if (System.IO.File.Exists(p)) return System.Reflection.Assembly.LoadFrom(p);
+            }
+            catch { }
+            return null;
+        }
+    }
+
+    // Запись игровой сессии из встроенных датчиков (когда HWiNFO не запущен).
+    // Раз в секунду берёт значения SensorMonitor и пишет CSV с названиями колонок как у HWiNFO,
+    // чтобы тот же анализ (Analyze-HwinfoCsv) нашёл узкое место.
+    public class BuiltinRecorder
+    {
+        readonly SensorMonitor m;
+        readonly List<string> rows = new List<string>();
+        Thread th;
+        public volatile bool Running;
+        public DateTime Started;
+        public int Rows { get { lock (rows) return rows.Count; } }
+        public string LastError = "";
+        bool amd;
+
+        public BuiltinRecorder(SensorMonitor mon, bool isAmd) { m = mon; amd = isAmd; }
+
+        static readonly string[] Cols = {
+            "Date", "Time", "CPU (Tctl/Tdie) [°C]", "CPU Package Power [W]", "CPU PPT [W]", "CPU PPT Limit [%]",
+            "CPU TDC [A]", "CPU TDC Limit [%]", "CPU EDC [A]", "CPU EDC Limit [%]", "Average Effective Clock [MHz]",
+            "Total CPU Usage [%]", "Max CPU/Thread Usage [%]", "GPU Core Load [%]", "GPU Temperature [°C]",
+            "GPU Power [W]", "GPU D3D Memory Dedicated [MB]", "Physical Memory Available [MB]" };
+
+        static string F(double v)
+        {
+            return double.IsNaN(v) || double.IsInfinity(v) ? "" : v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        public void Start()
+        {
+            if (Running) return;
+            Running = true; Started = DateTime.Now;
+            th = new Thread(Loop); th.IsBackground = true; th.Name = "TuneKit recorder"; th.Start();
+        }
+
+        void Loop()
+        {
+            while (Running)
+            {
+                DateTime t0 = DateTime.Now;
+                try
+                {
+                    double maxThr = double.NaN;
+                    double[] cl = m.CoreLoad;
+                    if (cl != null) foreach (double x in cl) if (double.IsNaN(maxThr) || x > maxThr) maxThr = x;
+                    double ramAvail = (m.RamTotalGB - m.RamUsedGB) * 1024;
+                    string[] f = {
+                        t0.ToString("dd.MM.yyyy"), t0.ToString("HH:mm:ss.fff"),
+                        F(m.CpuTemp), F(m.CpuPower), amd ? F(m.CpuPower) : "", F(m.PptPct),
+                        F(m.CpuTdcA), F(m.TdcPct), F(m.CpuEdcA), F(m.EdcPct), F(m.CpuMHz),
+                        F(m.CpuLoad), F(maxThr), F(m.GpuLoad), F(m.GpuTemp), F(m.GpuPower), F(m.VramUsedMB), F(ramAvail) };
+                    lock (rows) rows.Add(string.Join(",", f));
+                }
+                catch (Exception ex) { LastError = ex.Message; }
+                int ms = 1000 - (int)(DateTime.Now - t0).TotalMilliseconds;
+                if (ms > 0) Thread.Sleep(ms);
+            }
+        }
+
+        // Возвращает путь к файлу или null, если записывать нечего
+        public string Stop(string path)
+        {
+            Running = false;
+            if (th != null) { try { th.Join(2000); } catch { } }
+            lock (rows)
+            {
+                if (rows.Count == 0) return null;
+                System.Text.StringBuilder sb = new System.Text.StringBuilder();
+                sb.AppendLine(string.Join(",", Cols));
+                foreach (string r in rows) sb.AppendLine(r);
+                System.IO.File.WriteAllText(path, sb.ToString(), new System.Text.UTF8Encoding(true));
+            }
+            return path;
         }
     }
 }

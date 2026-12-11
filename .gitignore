@@ -6,3 +6,5 @@ tools/
 *.7z
 *.rar
 build-cache/
+# библиотека датчиков при запуске из исходников (build.ps1 кладёт её в build-cache\lib)
+lib/
