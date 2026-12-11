@@ -8,7 +8,7 @@ param([switch]$SelfTest, [switch]$NoElevate, [int]$Tab = 0, [switch]$ApplyRecomm
 
 $ErrorActionPreference = 'Continue'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Version = '1.2.0'
+$Version = '1.2.1'
 # TuneKit.exe распаковывает скрипты в %LOCALAPPDATA%\TuneKit\app и передаёт папку для программ (ZenTimings, TestMem5)
 $ToolsDir = $(if ($env:TUNEKIT_TOOLS) { $env:TUNEKIT_TOOLS } else { Join-Path $Here 'tools' })
 

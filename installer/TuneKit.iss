@@ -70,8 +70,10 @@ Name: "{autodesktop}\TuneKit"; Filename: "{app}\TuneKit.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{tmp}\PawnIO_setup.exe"; Parameters: "-install -silent"; StatusMsg: "Устанавливаю драйвер датчиков PawnIO…"; Flags: waituntilterminated; Check: NeedPawnIO
-Filename: "{app}\TuneKit.exe"; Description: "{cm:LaunchProgram,TuneKit}"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\TuneKit.exe"; Flags: nowait; Check: IsRelaunch
+; shellexec: TuneKit.exe требует прав администратора, а «запустить после установки» идёт от имени
+; обычного пользователя — через ShellExecute Windows покажет запрос прав (иначе CreateProcess: код 740)
+Filename: "{app}\TuneKit.exe"; Description: "{cm:LaunchProgram,TuneKit}"; Flags: nowait postinstall skipifsilent shellexec
+Filename: "{app}\TuneKit.exe"; Flags: nowait shellexec; Check: IsRelaunch
 
 [UninstallDelete]
 ; распакованные копии скриптов и библиотек (пересоздаются при запуске); настройки и замеры не удаляем
