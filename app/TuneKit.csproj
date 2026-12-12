@@ -10,8 +10,8 @@
     <AssemblyName>TuneKit</AssemblyName>
     <ApplicationIcon>Resources\TuneKit.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>2.0.1</Version>
-    <FileVersion>2.0.1.0</FileVersion>
+    <Version>2.0.2</Version>
+    <FileVersion>2.0.2.0</FileVersion>
     <Product>TuneKit</Product>
     <Description>TuneKit — анализ ПК, гайд по BIOS и разгону, настройка Windows для игр</Description>
     <Copyright>InFlocka</Copyright>
@@ -43,6 +43,9 @@
     <EmbeddedResource Include="..\build-cache\ZenTimings.zip" LogicalName="ZenTimings.zip" Condition="Exists('..\build-cache\ZenTimings.zip')" />
     <EmbeddedResource Include="..\build-cache\ZenTimings.version" LogicalName="ZenTimings.version" Condition="Exists('..\build-cache\ZenTimings.version')" />
     <EmbeddedResource Include="Resources\Extreme @ anta777.cfg" LogicalName="Tm5Extreme.cfg" />
+    <EmbeddedResource Include="..\build-cache\PresentMon.exe" LogicalName="PresentMon.exe" Condition="Exists('..\build-cache\PresentMon.exe')" />
+    <EmbeddedResource Include="..\build-cache\PresentMon.version" LogicalName="PresentMon.version" Condition="Exists('..\build-cache\PresentMon.version')" />
+    <EmbeddedResource Include="..\build-cache\PresentMon.LICENSE.txt" LogicalName="PresentMon.LICENSE.txt" Condition="Exists('..\build-cache\PresentMon.LICENSE.txt')" />
     <Resource Include="Resources\TuneKit.ico" />
   </ItemGroup>
 </Project>

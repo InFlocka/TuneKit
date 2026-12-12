@@ -2,6 +2,10 @@
 // C# 5 (compiled by Windows PowerShell 5.1 Add-Type). No external dependencies.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -1069,9 +1073,10 @@ namespace TuneKit
         }
     }
 
-    // Запись игровой сессии из встроенных датчиков (когда HWiNFO не запущен).
-    // Раз в секунду берёт значения SensorMonitor и пишет CSV с названиями колонок как у HWiNFO,
-    // чтобы тот же анализ (Analyze-HwinfoCsv) нашёл узкое место.
+    // Запись игровой сессии из встроенных датчиков + кадры игры (PresentMon).
+    // Раз в секунду: датчики SensorMonitor и сводка кадров игры за эту секунду. Все кадры игры
+    // пишутся отдельным файлом *-frames.csv — по нему честно считаются 1% и 0,1% low за всю запись.
+    // Если выбран набор ядер, игре на время записи ставится привязка к этим ядрам, после — возвращается.
     public class BuiltinRecorder
     {
         readonly SensorMonitor m;
@@ -1083,25 +1088,74 @@ namespace TuneKit
         public string LastError = "";
         bool amd;
 
-        public BuiltinRecorder(SensorMonitor mon, bool isAmd) { m = mon; amd = isAmd; }
+        // кадры и ядра
+        public FrameCapture Cap;
+        public readonly CoreSet Cores;
+        readonly Dictionary<int, List<FrameRow>> frames = new Dictionary<int, List<FrameRow>>();
+        readonly Dictionary<int, string> gameNames = new Dictionary<int, string>();
+        public volatile string Game = "";
+        public volatile int GamePid;
+        public double LastFps = double.NaN;
+        public string AffinityNote = "";
+        int pinnedPid; IntPtr pinnedOld;
+
+        public BuiltinRecorder(SensorMonitor mon, bool isAmd, CoreSet cores) { m = mon; amd = isAmd; Cores = cores; }
 
         static readonly string[] Cols = {
             "Date", "Time", "CPU (Tctl/Tdie) [°C]", "CPU Package Power [W]", "CPU PPT [W]", "CPU PPT Limit [%]",
-            "CPU TDC [A]", "CPU TDC Limit [%]", "CPU EDC [A]", "CPU EDC Limit [%]", "Average Effective Clock [MHz]",
+            "CPU TDC [A]", "CPU TDC Limit [%]", "CPU EDC [A]", "CPU EDC Limit [%]", "CPU Clock (Windows estimate) [MHz]",
             "Total CPU Usage [%]", "Max CPU/Thread Usage [%]", "GPU Core Load [%]", "GPU Temperature [°C]",
-            "GPU Power [W]", "GPU D3D Memory Dedicated [MB]", "Physical Memory Available [MB]" };
+            "GPU Power [W]", "GPU D3D Memory Dedicated [MB]", "Physical Memory Available [MB]",
+            "Game", "Game Cores", "Framerate Presented [FPS]", "Framerate Displayed [FPS]", "Frame Time [ms]", "Frame Time Max [ms]",
+            "Frame CPU Busy [ms]", "Frame GPU Busy [ms]", "Display Latency [ms]", "Input To Photon Latency [ms]" };
 
         static string F(double v)
         {
             return double.IsNaN(v) || double.IsInfinity(v) ? "" : v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
         }
 
+        static double Avg(List<FrameRow> l, Func<FrameRow, double> s)
+        {
+            double sum = 0; int n = 0;
+            foreach (var r in l) { double x = s(r); if (!double.IsNaN(x) && x >= 0 && x < 5000) { sum += x; n++; } }
+            return n > 0 ? sum / n : double.NaN;
+        }
+
         public void Start()
         {
             if (Running) return;
             Running = true; Started = DateTime.Now;
+            Cap = new FrameCapture();
+            if (!Cap.Start()) { LastError = Cap.Error; Cap = null; }
             th = new Thread(Loop); th.IsBackground = true; th.Name = "TuneKit recorder"; th.Start();
         }
+
+        // Привязать игру к выбранным ядрам (один раз на процесс); прежнюю привязку вернуть при остановке
+        void Pin(int pid, string name)
+        {
+            if (Cores == null || Cores.Mask == 0 || pid == pinnedPid) return;
+            Unpin();
+            try
+            {
+                using (var p = Process.GetProcessById(pid))
+                {
+                    pinnedOld = p.ProcessorAffinity;
+                    p.ProcessorAffinity = new IntPtr((long)Cores.Mask);
+                    pinnedPid = pid;
+                    AffinityNote = name + ": ядра " + CoreSet.Describe(Cores.Mask);
+                }
+            }
+            catch (Exception ex) { pinnedPid = pid; AffinityNote = "не удалось сменить ядра у " + name + " (" + ex.Message + ") — возможно, мешает античит; запись идёт на всех ядрах"; }
+        }
+
+        void Unpin()
+        {
+            if (pinnedPid == 0 || pinnedOld == IntPtr.Zero) { pinnedPid = 0; return; }
+            try { using (var p = Process.GetProcessById(pinnedPid)) p.ProcessorAffinity = pinnedOld; } catch { }
+            pinnedPid = 0; pinnedOld = IntPtr.Zero;
+        }
+
+        bool PinnedOk { get { return pinnedPid != 0 && pinnedOld != IntPtr.Zero; } }
 
         void Loop()
         {
@@ -1114,11 +1168,34 @@ namespace TuneKit
                     double[] cl = m.CoreLoad;
                     if (cl != null) foreach (double x in cl) if (double.IsNaN(maxThr) || x > maxThr) maxThr = x;
                     double ramAvail = (m.RamTotalGB - m.RamUsedGB) * 1024;
+                    string game = "", cores = "";
+                    double fps = double.NaN, dfps = double.NaN, ft = double.NaN, ftMax = double.NaN, cb = double.NaN, gb = double.NaN, dl = double.NaN, il = double.NaN;
+                    if (Cap != null)
+                    {
+                        int pid; string name;
+                        var fr = Cap.Take(FrameCapture.ForegroundPid(), out pid, out name);
+                        if (pid != 0 && fr.Count > 0)
+                        {
+                            Pin(pid, name);
+                            List<FrameRow> all; if (!frames.TryGetValue(pid, out all)) frames[pid] = all = new List<FrameRow>();
+                            all.AddRange(fr); gameNames[pid] = name;
+                            Game = name; GamePid = pid; game = name.Replace(",", " ");
+                            cores = PinnedOk ? CoreSet.Describe(Cores.Mask).Replace(",", " ") : "все ядра";
+                            double sum = 0; ftMax = 0; int shown = 0;
+                            foreach (var r in fr) { if (r.Ft > 0 && r.Ft < 5000) { sum += r.Ft; if (r.Ft > ftMax) ftMax = r.Ft; } if (r.Disp > 0) shown++; }
+                            ft = sum / fr.Count; fps = sum > 0 ? 1000.0 * fr.Count / sum : double.NaN;
+                            dfps = sum > 0 ? 1000.0 * shown / sum : double.NaN;
+                            cb = Avg(fr, r => r.CpuBusy); gb = Avg(fr, r => r.GpuBusy); dl = Avg(fr, r => r.DispLat); il = Avg(fr, r => r.InLat);
+                        }
+                        LastFps = fps;
+                        if (!string.IsNullOrEmpty(Cap.Error)) LastError = Cap.Error;
+                    }
                     string[] f = {
                         t0.ToString("dd.MM.yyyy"), t0.ToString("HH:mm:ss.fff"),
                         F(m.CpuTemp), F(m.CpuPower), amd ? F(m.CpuPower) : "", F(m.PptPct),
                         F(m.CpuTdcA), F(m.TdcPct), F(m.CpuEdcA), F(m.EdcPct), F(m.CpuMHz),
-                        F(m.CpuLoad), F(maxThr), F(m.GpuLoad), F(m.GpuTemp), F(m.GpuPower), F(m.VramUsedMB), F(ramAvail) };
+                        F(m.CpuLoad), F(maxThr), F(m.GpuLoad), F(m.GpuTemp), F(m.GpuPower), F(m.VramUsedMB), F(ramAvail),
+                        game, cores, F(fps), F(dfps), F(ft), F(ftMax), F(cb), F(gb), F(dl), F(il) };
                     lock (rows) rows.Add(string.Join(",", f));
                 }
                 catch (Exception ex) { LastError = ex.Message; }
@@ -1127,18 +1204,36 @@ namespace TuneKit
             }
         }
 
+        /// <summary>Путь к файлу кадров рядом с записью сессии.</summary>
+        public static string FramesPath(string sessionCsv) { return Path.Combine(Path.GetDirectoryName(sessionCsv), Path.GetFileNameWithoutExtension(sessionCsv) + "-frames.csv"); }
+
         // Возвращает путь к файлу или null, если записывать нечего
         public string Stop(string path)
         {
             Running = false;
             if (th != null) { try { th.Join(2000); } catch { } }
+            if (Cap != null) Cap.Stop();
+            Unpin();
             lock (rows)
             {
                 if (rows.Count == 0) return null;
-                System.Text.StringBuilder sb = new System.Text.StringBuilder();
+                var sb = new StringBuilder();
                 sb.AppendLine(string.Join(",", Cols));
                 foreach (string r in rows) sb.AppendLine(r);
-                System.IO.File.WriteAllText(path, sb.ToString(), new System.Text.UTF8Encoding(true));
+                File.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));
+            }
+            // кадры главной игры (больше всего кадров)
+            if (frames.Count > 0)
+            {
+                var main = frames.OrderByDescending(kv => kv.Value.Count).First();
+                var ci = System.Globalization.CultureInfo.InvariantCulture;
+                var sb = new StringBuilder();
+                sb.AppendLine("Game,Game Cores,T [s],Frame Time [ms],Displayed Interval [ms],CPU Busy [ms],GPU Busy [ms],Display Latency [ms],Input To Photon Latency [ms]");
+                string g = gameNames[main.Key].Replace(",", " "), c = (Cores != null && Cores.Mask != 0 && !AffinityNote.StartsWith("не удалось") ? CoreSet.Describe(Cores.Mask) : "все ядра").Replace(",", " ");
+                foreach (var r in main.Value)
+                    sb.Append(g).Append(',').Append(c).Append(',').Append(r.T.ToString("0.000", ci)).Append(',').Append(F(r.Ft)).Append(',').Append(F(r.Disp)).Append(',')
+                      .Append(F(r.CpuBusy)).Append(',').Append(F(r.GpuBusy)).Append(',').Append(F(r.DispLat)).Append(',').Append(F(r.InLat)).AppendLine();
+                File.WriteAllText(FramesPath(path), sb.ToString(), new UTF8Encoding(true));
             }
             return path;
         }

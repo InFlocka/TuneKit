@@ -65,6 +65,7 @@ jobs:
 
           Внутри: ZenTimings $zt (GPL-3, исходники: https://github.com/irusanov/ZenTimings/releases/tag/$zt).
           Встроенные датчики (температура, мощность, напряжение, лимиты PBO) — LibreHardwareMonitorLib (MPL-2.0), драйвер PawnIO (GPL-2) ставит установщик.
+          FPS, время кадра и задержки в записи игровой сессии — PresentMon (Intel, MIT), встроен.
           TestMem5 скачивается при первом запуске. Подробнее — THIRD-PARTY-NOTICES.md.
           "@
           [IO.File]::WriteAllText("$PWD/notes.md", ($notes -replace '(?m)^ {10}', ''), [Text.UTF8Encoding]::new($false))

@@ -38,7 +38,31 @@ namespace TuneKit
                 step("Настройка Windows", () => string.Join("\n", Tweaks.For(i).Select(t => t.Kind + " | " + t.Title + " | по умолчанию " + t.Default + " | " + t.State)));
                 step("Оптимизация", () => string.Join("\n", Optimize.Items(i).Select(t => t.Group + " | " + t.Title + (t.Done ? " | уже сделано" : "") + (string.IsNullOrEmpty(t.Status) ? "" : " | " + t.Status))));
                 step("Снимок для замеров", () => string.Join("\n", Measures.State(i, null, null, null).Select(k => k.Key + " = " + k.Value)));
+                step("Ядра для теста игры", () =>
+                {
+                    var l3 = CoreSet.L3Groups();
+                    return "Группы L3: " + string.Join("; ", l3.Select(g => CoreSet.Describe(g.Key) + " = " + g.Value / 1024 + " МБ")) + "\n" +
+                        string.Join("\n", CoreSet.Build(i).Select(c => c.Name + " | маска 0x" + c.Mask.ToString("X")));
+                });
             }
+            step("Кадры: расчёт 1% / 0,1% low и подпись частоты", () =>
+            {
+                // 1000 кадров по 10 мс и 10 кадров по 30 мс: средний FPS ≈ 98, 1% low = 100 (99-й перцентиль = 10 мс), 0,1% low ≈ 33
+                var fr = new System.Collections.Generic.List<FrameRow>();
+                for (int k = 0; k < 1010; k++) fr.Add(new FrameRow { Ft = k % 101 == 100 ? 30 : 10, Disp = 10, CpuBusy = 9, GpuBusy = 5, DispLat = 20, InLat = double.NaN });
+                var s = FrameSummary.From(fr);
+                if (Math.Abs(s.FpsAvg - 1000.0 / ((1000 * 10 + 10 * 30) / 1010.0)) > 0.01 || Math.Abs(s.Fps1 - 100) > 0.01 || Math.Abs(s.Fps01 - 1000.0 / 30) > 0.01 || s.Stutters != 10)
+                    throw new Exception("неверный расчёт: FPS " + s.FpsAvg + ", 1% " + s.Fps1 + ", 0,1% " + s.Fps01 + ", рывков " + s.Stutters);
+                // старая запись TuneKit: частота должна подписываться как оценка Windows
+                string dir = Path.Combine(Path.GetTempPath(), "TuneKitSelfTest"); Directory.CreateDirectory(dir);
+                string f = Path.Combine(dir, "old-session.csv");
+                File.WriteAllText(f, "Date,Time,CPU (Tctl/Tdie) [°C],CPU Package Power [W],CPU PPT [W],CPU PPT Limit [%],CPU TDC [A],CPU TDC Limit [%],CPU EDC [A],CPU EDC Limit [%],Average Effective Clock [MHz],Total CPU Usage [%],Max CPU/Thread Usage [%],GPU Core Load [%],GPU Temperature [°C],GPU Power [W],GPU D3D Memory Dedicated [MB],Physical Memory Available [MB]\r\n" +
+                    "12.12.2026,18:31:17.143,67.5,46.057,46.057,,,,,,4716.7,39.038,64.615,40,43,22.356,6947.227,13105.465\r\n", new UTF8Encoding(true));
+                string a = SessionAnalyzer.Analyze(f, null);
+                try { File.Delete(f); } catch { }
+                if (!a.Contains("оценка Windows") || a.Contains("Эффективная частота")) throw new Exception("частота подписана неверно:\n" + a);
+                return "FPS " + Math.Round(s.FpsAvg, 2) + ", 1% low " + s.Fps1 + ", 0,1% low " + Math.Round(s.Fps01, 2) + ", рывков " + s.Stutters + ", упор: " + s.Bound() + "\nСтарая запись: подпись частоты верная.";
+            });
             step("Прерывания: примеры других ПК", () =>
             {
                 // проверка логики без реального железа: 8 ядер/16 потоков со встроенной графикой и много USB; 4 ядра без SMT

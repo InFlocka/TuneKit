@@ -203,7 +203,8 @@
             <Border Background="#181B21" BorderBrush="#262B35" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="5,4,5,4">
               <DockPanel>
                 <Button x:Name="BtnRec" DockPanel.Dock="Left" Content="● Записать игровую сессию" Margin="0,0,12,0"/>
-                <TextBlock x:Name="TxtRec2" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#9AA3AF" Text="Запустите запись, поиграйте 20–60 минут, нажмите «Остановить» — TuneKit сохранит лог датчиков и сам найдёт узкое место (лимиты мощности, температуры, загрузка ГП)."/>
+                <ComboBox x:Name="CmbCores" DockPanel.Dock="Left" Width="300" Margin="0,0,12,0" VerticalAlignment="Center" ToolTip="На каких ядрах держать игру во время записи. Сделайте несколько записей с разными вариантами в одном и том же месте игры — TuneKit покажет таблицу сравнения."/>
+                <TextBlock x:Name="TxtRec2" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#9AA3AF" Text="Запустите запись, поиграйте 5–30 минут, нажмите «Остановить». TuneKit сохранит датчики и кадры игры (FPS, 1% low, время кадра, задержку) и найдёт узкое место. Чтобы сравнить ядра — сделайте записи с разными вариантами в одном и том же месте."/>
               </DockPanel>
             </Border>
             <Border x:Name="SensHint" Background="#262B1F" BorderBrush="#4D5A2E" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="5,4,5,0">

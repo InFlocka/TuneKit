@@ -1,5 +1,11 @@
 # Сторонние программы в TuneKit
 
+## PresentMon — встроен в TuneKit.exe
+
+- Автор: Intel Corporation ([GameTechDev/PresentMon](https://github.com/GameTechDev/PresentMon))
+- Лицензия: MIT. Полный текст с уведомлением об авторских правах лежит рядом с программой: `%LOCALAPPDATA%\TuneKit\tools\PresentMon\LICENSE.txt`.
+- Нужен для записи кадров игры (FPS, время кадра, задержки). TuneKit не изменяет PresentMon: в exe лежит официальный файл выпуска, SHA256 сверяется при сборке.
+
 ## ZenTimings — встроен в TuneKit.exe
 
 - Автор: Ivan Rusanov ([irusanov/ZenTimings](https://github.com/irusanov/ZenTimings))

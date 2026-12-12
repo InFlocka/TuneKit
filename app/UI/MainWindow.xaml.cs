@@ -302,6 +302,7 @@ namespace TuneKit
                 BuildInfoPanel(TxtInfo.Text, recs);
                 BuildBiosPanel(TxtBios.Text);
                 BuildTweaksPanel();
+                FillCoreSets();
                 SetStatus("Сканирование: службы, автозагрузка, приложения…");
                 var items = await Task.Run(() => Optimize.Items(info));
                 if (closing) return;
@@ -1182,7 +1183,7 @@ namespace TuneKit
             var cl = m.CoreLoad;
             for (int c = 0; c < Math.Min(cl.Length, coreBars.Count); c++) { coreBars[c].Fill.Height = Math.Round(barH * cl[c] / 100); coreBars[c].Pct.Text = ((int)cl[c]).ToString(); }
             string hw = m.HasCpuSensors ? null : noSens;
-            det["ЦП частота"].Text = N(m.CpuMHz) + " МГц (средняя по ядрам)";
+            det["ЦП частота"].Text = N(m.CpuMHz) + " МГц (оценка Windows)";
             det["ЦП лимиты PBO"].Text = !isAmdCpu ? "есть только у AMD Ryzen" : hw ?? (double.IsNaN(m.PptPct)
                 ? (!double.IsNaN(m.CpuTdcA) ? "TDC " + N(m.CpuTdcA) + " А" + (!double.IsNaN(m.CpuEdcA) ? "  ·  EDC " + N(m.CpuEdcA) + " А" : "") : "процессор не отдаёт")
                 : "PPT " + N(m.PptPct) + "%  ·  TDC " + N(m.TdcPct) + "%  ·  EDC " + N(m.EdcPct) + "% от лимита");
@@ -1206,16 +1207,28 @@ namespace TuneKit
             {
                 string f = System.IO.Path.Combine(Util.DataDir, "session-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".csv");
                 string saved = rec.Stop(f);
+                CmbCores.IsEnabled = true;
                 BtnRec.Content = "● Записать игровую сессию";
                 if (string.IsNullOrEmpty(saved)) { TxtRec2.Text = "Запись пустая — датчики не отдавали данные."; return; }
                 TxtRec2.Text = "Сохранено: " + f;
                 AnalyzeSession(f, "=== Игровая сессия (" + DateTime.Now.ToString("dd.MM HH:mm") + ", " + rec.Rows + " с) ===");
                 return;
             }
-            if (mon != null && (mon.HasCpuSensors || mon.HasNvml || mon.GpuFromLhm)) rec = new BuiltinRecorder(mon, isAmdCpu);
+            if (mon != null && (mon.HasCpuSensors || mon.HasNvml || mon.GpuFromLhm)) rec = new BuiltinRecorder(mon, isAmdCpu, CmbCores.SelectedItem as CoreSet);
             else { Say("Датчики процессора и видеокарты сейчас не отдают данные (" + NoSensorText() + "), записывать нечего.\n\nПодсказка — внизу вкладки «Датчики».", "TuneKit — запись сессии"); return; }
             rec.Start();
+            CmbCores.IsEnabled = false;
             BtnRec.Content = "■ Остановить и проанализировать";
+        }
+
+        void FillCoreSets()
+        {
+            object was = CmbCores.SelectedItem;
+            CmbCores.Items.Clear();
+            foreach (var c in CoreSet.Build(info)) CmbCores.Items.Add(c);
+            int k = 0;
+            if (was is CoreSet) for (int i = 0; i < CmbCores.Items.Count; i++) if (((CoreSet)CmbCores.Items[i]).Mask == ((CoreSet)was).Mask) k = i;
+            CmbCores.SelectedIndex = k;
         }
 
         void ShowSensorReport()
@@ -1464,7 +1477,8 @@ namespace TuneKit
             if (rec != null && rec.Running)
             {
                 var el = DateTime.Now - rec.Started;
-                TxtRec2.Text = "Идёт запись: " + el.ToString(@"hh\:mm\:ss") + ", точек: " + rec.Rows + ". Играйте как обычно; в конце нажмите «Остановить и проанализировать»." + (string.IsNullOrEmpty(rec.LastError) ? "" : "  ⚠ " + rec.LastError);
+                string g = string.IsNullOrEmpty(rec.Game) ? (rec.Cap != null ? " Игра пока не найдена — переключитесь в игру." : "") : " Игра: " + rec.Game + (double.IsNaN(rec.LastFps) ? "" : ", " + Math.Round(rec.LastFps) + " FPS") + ".";
+                TxtRec2.Text = "Идёт запись: " + el.ToString(@"hh\:mm\:ss") + ", точек: " + rec.Rows + "." + g + (string.IsNullOrEmpty(rec.AffinityNote) ? "" : " " + rec.AffinityNote + ".") + " В конце нажмите «Остановить и проанализировать»." + (string.IsNullOrEmpty(rec.LastError) ? "" : "  ⚠ " + rec.LastError);
             }
         }
 

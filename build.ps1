@@ -57,6 +57,22 @@ catch {
     Write-Warning "Библиотека датчиков не обновлена, беру из кэша: $($_.Exception.Message)"
 }
 
+# 4d. PresentMon (Intel, MIT) — FPS, время кадра и задержки при записи игровой сессии. Версия закреплена:
+#     TuneKit читает колонки его CSV (app\Core\GameCapture.cs). Лицензию берём из репозитория на том же теге.
+$PmTag = 'v2.6.1'
+try {
+    $pm = Join-Path $cache 'PresentMon.exe'
+    [void](Get-GhAsset 'GameTechDev/PresentMon' $PmTag "PresentMon-$($PmTag.TrimStart('v'))-x64.exe" $pm)
+    $lic = Invoke-RestMethod "https://api.github.com/repos/GameTechDev/PresentMon/license?ref=$PmTag" -Headers $hdr -TimeoutSec 30
+    [IO.File]::WriteAllBytes((Join-Path $cache 'PresentMon.LICENSE.txt'), [Convert]::FromBase64String(($lic.content -replace '\s', '')))
+    Set-Content -LiteralPath (Join-Path $cache 'PresentMon.version') -Value $PmTag -Encoding ASCII
+    Write-Host "PresentMon $PmTag встроен (лицензия $($lic.license.spdx_id))"
+}
+catch {
+    if ($env:GITHUB_ACTIONS) { throw "PresentMon: $($_.Exception.Message)" }
+    Write-Warning "PresentMon не встроен ($($_.Exception.Message)) — запись FPS в этой сборке работать не будет"
+}
+
 # 4c. Драйвер датчиков PawnIO (GPL-2, подписанный) — для установщика, последний выпуск автора
 $pawn = Join-Path $cache 'PawnIO_setup.exe'
 try { $pawnTag = Get-GhAsset 'namazso/PawnIO.Setup' '' 'PawnIO_setup.exe' $pawn; Set-Content -LiteralPath (Join-Path $cache 'PawnIO.version') -Value $pawnTag -Encoding ASCII }
