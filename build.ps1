@@ -1,49 +1,24 @@
-﻿# Собирает dist\TuneKit.exe (один файл, внутри все скрипты TuneKit и библиотека датчиков)
-# и dist\TuneKit-Setup.exe (установщик Inno Setup: Program Files, ярлыки, драйвер датчиков PawnIO).
-# Нужен только Windows (компилятор C# из .NET Framework 4 есть в каждой Windows 10/11).
+﻿# Собирает dist\TuneKit.exe (C# / WPF, .NET Framework 4.8 — встроен в Windows 10 1903+ и 11; один файл,
+# внутри библиотека датчиков и ZenTimings) и dist\TuneKit-Setup.exe (Inno Setup: Program Files, ярлыки, драйвер PawnIO).
+# Нужны: .NET SDK (dotnet; на GitHub Actions уже есть) и Inno Setup 6.
 #   powershell -ExecutionPolicy Bypass -File build.ps1
 param([string]$Out = (Join-Path $PSScriptRoot 'dist'))
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 
-# 1. версия — из TuneKit.ps1 ($Version = 'x.y.z')
-$m = Select-String -LiteralPath (Join-Path $root 'TuneKit.ps1') -Pattern "^\`$Version = '([\d.]+)'" | Select-Object -First 1
-if (-not $m) { throw 'не найдена строка $Version в TuneKit.ps1' }
+# 1. версия — из app\App.cs (public const string Version = "x.y.z";)
+$m = Select-String -LiteralPath (Join-Path $root 'app\App.cs') -Pattern 'public const string Version = "([\d.]+)";' | Select-Object -First 1
+if (-not $m) { throw 'не найдена строка Version в app\App.cs' }
 $ver = $m.Matches[0].Groups[1].Value
 $ver4 = (($ver.Split('.') + @('0', '0', '0', '0'))[0..3]) -join '.'
 Write-Host "TuneKit $ver"
-
-# 2. проверка синтаксиса всех .ps1 (ошибка здесь = exe не собираем)
-foreach ($f in Get-ChildItem -LiteralPath $root -Filter *.ps1) {
-    $tok = $null; $err = $null
-    [void][Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tok, [ref]$err)
-    if ($err) { throw "$($f.Name): $($err[0].Message) (строка $($err[0].Extent.StartLineNumber))" }
-}
-# 3. проверка, что C#-части TuneKit компилируются
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
-$tmpAsm = Join-Path ([IO.Path]::GetTempPath()) ("tk-check-" + [guid]::NewGuid().ToString('N'))
-Add-Type -Path (Join-Path $root 'TuneKit.Engine.cs') -OutputAssembly "$tmpAsm-engine.dll" -OutputType Library
-Add-Type -Path (Join-Path $root 'TuneKit.Tools.cs') -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase -OutputAssembly "$tmpAsm-tools.dll" -OutputType Library
-Remove-Item "$tmpAsm-*" -ErrorAction SilentlyContinue
-Write-Host 'Проверка кода: OK'
-
-# 4. сборка exe
-$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-if (-not (Test-Path $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
-if (-not (Test-Path $csc)) { throw 'не найден csc.exe (.NET Framework 4)' }
 New-Item -ItemType Directory -Path $Out -Force | Out-Null
-$obj = Join-Path $Out 'obj'; New-Item -ItemType Directory -Path $obj -Force | Out-Null
-$src = Join-Path $obj 'TuneKit.Launcher.cs'
-$code = [IO.File]::ReadAllText((Join-Path $root 'launcher\TuneKit.Launcher.cs'))
-$code = $code.Replace('public const string Version = "0.0.0.0";', "public const string Version = `"$ver4`";")
-[IO.File]::WriteAllText($src, $code, (New-Object Text.UTF8Encoding $true))
 
-# 4a. ZenTimings (GPL-3) встраивается в exe: последний выпуск автора, проверка SHA256
+# 2. зависимости: ZenTimings (GPL-3, встраивается в exe), LibreHardwareMonitorLib (MPL-2.0), драйвер PawnIO (для установщика)
 $cache = Join-Path $root 'build-cache'; New-Item -ItemType Directory -Path $cache -Force | Out-Null
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $hdr = @{ 'User-Agent' = 'TuneKit-build' }
 if ($env:GITHUB_TOKEN) { $hdr.Authorization = "Bearer $env:GITHUB_TOKEN" }
-$bundle = @()
 
 # Скачать файл выпуска GitHub и сверить SHA256 с тем, что GitHub сам считает для файла (поле digest)
 function Get-GhAsset([string]$Repo, [string]$Tag, [string]$Name, [string]$Dest) {
@@ -63,10 +38,10 @@ function Get-GhAsset([string]$Repo, [string]$Tag, [string]$Name, [string]$Dest) 
 }
 
 # 4b. Встроенные датчики: LibreHardwareMonitorLib (MPL-2.0) и зависимости — версия закреплена,
-#     потому что TuneKit читает лимиты PBO из её внутреннего объекта (TuneKit.Sensors.cs)
+#     потому что TuneKit читает лимиты PBO из её внутреннего объекта (app\\Core\\Sensors.cs)
 $LhmTag = 'v0.9.6'
 $LhmDlls = 'LibreHardwareMonitorLib', 'HidSharp', 'BlackSharp.Core', 'DiskInfoToolkit', 'RAMSPDToolkit-NDD', 'System.Buffers', 'System.Memory', 'System.Numerics.Vectors', 'System.Runtime.CompilerServices.Unsafe'
-$libZip = Join-Path $cache 'lib.zip'; $libVer = Join-Path $cache 'lib.version'; $libDir = Join-Path $cache 'lib'
+$libDir = Join-Path $cache 'lib'
 try {
     $lz = Join-Path $cache "LibreHardwareMonitor-$LhmTag.zip"
     [void](Get-GhAsset 'LibreHardwareMonitor/LibreHardwareMonitor' $LhmTag 'LibreHardwareMonitor.zip' $lz)
@@ -75,21 +50,11 @@ try {
     Remove-Item $libDir -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Path $libDir | Out-Null
     foreach ($d in $LhmDlls) { Copy-Item -LiteralPath (Join-Path $x "$d.dll") -Destination $libDir }
     Remove-Item $x -Recurse -Force
-    Remove-Item $libZip -ErrorAction SilentlyContinue
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [IO.Compression.ZipFile]::CreateFromDirectory($libDir, $libZip)
-    Set-Content -LiteralPath $libVer -Value "lhm-$($LhmTag.TrimStart('v'))-$ver" -Encoding ASCII
-    # проверка, что модуль датчиков компилируется с этой библиотекой
-    $lhmDll = Join-Path $libDir 'LibreHardwareMonitorLib.dll'
-    Add-Type -Path $lhmDll
-    Add-Type -Path (Join-Path $root 'TuneKit.Sensors.cs') -ReferencedAssemblies $lhmDll -OutputAssembly "$tmpAsm-sensors.dll" -OutputType Library
-    Remove-Item "$tmpAsm-*" -ErrorAction SilentlyContinue
-    $bundle += @("/resource:`"$libZip`",lib.zip", "/resource:`"$libVer`",lib.version")
     Write-Host "Библиотека датчиков LibreHardwareMonitor $LhmTag встроена ($($LhmDlls.Count) файлов)"
 }
 catch {
-    if ($env:GITHUB_ACTIONS) { throw "библиотека датчиков: $($_.Exception.Message)" }
-    Write-Warning "Библиотека датчиков не встроена: $($_.Exception.Message)"
+    if ($env:GITHUB_ACTIONS -or -not (Test-Path (Join-Path $libDir 'LibreHardwareMonitorLib.dll'))) { throw "библиотека датчиков: $($_.Exception.Message)" }
+    Write-Warning "Библиотека датчиков не обновлена, беру из кэша: $($_.Exception.Message)"
 }
 
 # 4c. Драйвер датчиков PawnIO (GPL-2, подписанный) — для установщика, последний выпуск автора
@@ -116,7 +81,6 @@ try {
         }
         Set-Content -LiteralPath $verFile -Value $rel.tag_name -Encoding ASCII
     }
-    $bundle += @("/resource:`"$zip`",ZenTimings.zip", "/resource:`"$verFile`",ZenTimings.version")
     Write-Host "ZenTimings $($rel.tag_name) встроен"
 }
 catch {
@@ -124,16 +88,24 @@ catch {
     Write-Warning "ZenTimings не встроен ($($_.Exception.Message)) — TuneKit скачает его сам при первом запуске"
 }
 
-$files = 'TuneKit.ps1', 'TuneKit.Engine.cs', 'TuneKit.Tools.cs', 'TuneKit.Tools.ps1', 'TuneKit.Optimize.ps1', 'TuneKit.Measure.ps1', 'TuneKit.Update.ps1', 'TuneKit.Sensors.cs', 'README.txt'
-$res = foreach ($f in $files) { $p = Join-Path $root $f; if (-not (Test-Path -LiteralPath $p)) { throw "нет файла $f" }; "/resource:`"$p`",$f" }
+# 3. сборка exe: dotnet build (ресурсы и библиотеки описаны в app\TuneKit.csproj)
+$dotnet = @((Get-Command dotnet.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source), "$env:ProgramFiles\dotnet\dotnet.exe") | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+if (-not $dotnet) { throw 'не найден .NET SDK (dotnet.exe): winget install Microsoft.DotNet.SDK.8' }
+$bin = Join-Path $Out 'bin'
+& $dotnet build (Join-Path $root 'app\TuneKit.csproj') -c Release -nologo -v minimal "-p:Version=$ver" "-p:FileVersion=$ver4" "-p:OutputPath=$bin\"
+if ($LASTEXITCODE -ne 0) { throw "dotnet build завершился с кодом $LASTEXITCODE" }
 $exe = Join-Path $Out 'TuneKit.exe'
-$cargs = @('/nologo', '/target:winexe', '/optimize+', '/platform:anycpu', "/out:`"$exe`"",
-    "/win32icon:`"$(Join-Path $root 'launcher\TuneKit.ico')`"", "/win32manifest:`"$(Join-Path $root 'launcher\app.manifest')`"",
-    '/reference:System.Windows.Forms.dll', '/reference:System.IO.Compression.dll', '/reference:System.IO.Compression.FileSystem.dll') + $res + $bundle + "`"$src`""
-$p = Start-Process -FilePath $csc -ArgumentList $cargs -NoNewWindow -Wait -PassThru -RedirectStandardOutput (Join-Path $obj 'csc.txt')
-Get-Content (Join-Path $obj 'csc.txt') | Where-Object { $_ } | ForEach-Object { Write-Host $_ }
-if ($p.ExitCode -ne 0) { throw "csc завершился с кодом $($p.ExitCode)" }
-Remove-Item $obj -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $bin 'TuneKit.exe') -Destination $exe -Force
+Remove-Item $bin -Recurse -Force -ErrorAction SilentlyContinue
+
+# 4. самопроверка собранного exe: сканирование, рекомендации, гайд по BIOS, список оптимизации (ничего не меняет)
+$st = Join-Path $Out 'selftest.txt'
+$env:__COMPAT_LAYER = 'RunAsInvoker'   # без запроса прав администратора, если сборка идёт не от администратора
+$p = Start-Process -FilePath $exe -ArgumentList @('--selftest', "`"$st`"") -Wait -PassThru
+Remove-Item Env:\__COMPAT_LAYER
+if (Test-Path -LiteralPath $st) { Get-Content -LiteralPath $st -Encoding UTF8 | Select-String -Pattern '^(===|ИТОГ)' | ForEach-Object { Write-Host $_.Line } }
+if ($p.ExitCode -ne 0) { throw "самопроверка не прошла (код $($p.ExitCode)), подробности: $st" }
+Remove-Item -LiteralPath $st -Force
 
 $h = (Get-FileHash $exe -Algorithm SHA256).Hash
 Set-Content -LiteralPath "$exe.sha256" -Value "$($h.ToLower())  TuneKit.exe" -Encoding ASCII

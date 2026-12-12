@@ -93,10 +93,28 @@ begin
 end;
 
 // Тихое обновление запускается из TuneKit при его закрытии: ждём (до 3 минут), пока TuneKit.exe завершится
+// TuneKit 2 — программа на .NET Framework 4.8: он встроен в Windows 10 1903+ и Windows 11.
+// На более старой Windows 10 его нет — честно говорим об этом и открываем страницу загрузки.
+function HasNet48: Boolean;
+var
+  rel: Cardinal;
+begin
+  Result := RegQueryDWordValue(HKLM, 'SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full', 'Release', rel) and (rel >= 528040);
+end;
+
 function InitializeSetup: Boolean;
 var
-  i: Integer;
+  i, code: Integer;
 begin
+  if not HasNet48 then
+  begin
+    if not WizardSilent then
+      if MsgBox('Для TuneKit нужен Microsoft .NET Framework 4.8 — его нет на этом компьютере (обычно он уже есть в Windows 10 версии 1903 и новее и в Windows 11).' + #13#10#13#10 +
+                'Открыть официальную страницу загрузки Microsoft? После установки .NET запустите установщик TuneKit снова.', mbConfirmation, MB_YESNO) = IDYES then
+        ShellExec('open', 'https://dotnet.microsoft.com/download/dotnet-framework/net48', '', '', SW_SHOWNORMAL, ewNoWait, code);
+    Result := False;
+    exit;
+  end;
   i := 0;
   while WizardSilent and CheckForMutexes('TuneKitLauncher') and (i < 360) do
   begin

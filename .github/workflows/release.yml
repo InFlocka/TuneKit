@@ -24,19 +24,19 @@ jobs:
           if (-not (Test-Path $iscc)) { throw 'ISCC.exe не найден' }
           "ISCC=$iscc" >> $env:GITHUB_ENV
 
-      - name: Проверка кода, сборка exe и установщика
+      - name: Сборка exe, самопроверка, установщик
         shell: powershell
         env:
           # токен нужен для запросов к GitHub API (последний выпуск ZenTimings) — без него лимит 60 запросов в час
           GITHUB_TOKEN: ${{ github.token }}
         run: powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
 
-      - name: Версия в теге совпадает с TuneKit.ps1
+      - name: Версия в теге совпадает с app/App.cs
         if: startsWith(github.ref, 'refs/tags/v')
         shell: powershell
         run: |
-          $v = (Select-String -LiteralPath TuneKit.ps1 -Pattern "^\`$Version = '([\d.]+)'").Matches[0].Groups[1].Value
-          if ("v$v" -ne "${{ github.ref_name }}") { throw "тег ${{ github.ref_name }}, а в TuneKit.ps1 версия $v" }
+          $v = (Select-String -LiteralPath app/App.cs -Pattern 'public const string Version = "([\d.]+)";').Matches[0].Groups[1].Value
+          if ("v$v" -ne "${{ github.ref_name }}") { throw "тег ${{ github.ref_name }}, а в app/App.cs версия $v" }
 
       - name: Файл сборки
         uses: actions/upload-artifact@v7
@@ -57,7 +57,7 @@ jobs:
         run: |
           $zt = (Get-Content build-cache/ZenTimings.version -Raw).Trim()
           $notes = @"
-          Скачайте **TuneKit-Setup.exe** ниже и установите (Windows 10/11). TuneKit появится в «Пуске», дальше обновляется сам.
+          Скачайте **TuneKit-Setup.exe** ниже и установите (Windows 10 1903+ / 11, нужен встроенный .NET Framework 4.8). TuneKit появится в «Пуске», дальше обновляется сам.
           Без установки можно запустить **TuneKit.exe** — первое обновление поставит TuneKit как обычную программу.
 
           Windows может показать «Windows защитила ваш компьютер»: у программы нет платной подписи кода.

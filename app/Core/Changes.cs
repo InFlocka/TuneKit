@@ -1,0 +1,242 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Management;
+using System.ServiceProcess;
+using System.Web.Script.Serialization;
+using Microsoft.Win32;
+
+namespace TuneKit
+{
+    /// <summary>Запись резервной копии (формат совместим с backup-*.json прежних версий TuneKit).</summary>
+    public class BackupItem
+    {
+        public string Type { get; set; }      // reg / power / task / hibernate / lastaccess
+        public string Path { get; set; }
+        public string Name { get; set; }
+        public bool Existed { get; set; }
+        public string Kind { get; set; }
+        public object Value { get; set; }
+        public string Guid { get; set; }
+        public bool Was { get; set; }
+    }
+
+    /// <summary>
+    /// Применение изменений с резервной копией. В режиме DryRun ничего не меняет, только считает,
+    /// что ещё отличается от нужного (так TuneKit понимает, какие пункты «уже сделаны»).
+    /// </summary>
+    public class ChangeSet
+    {
+        public bool DryRun;
+        public List<string> Diff = new List<string>();
+        public List<BackupItem> Backup = new List<BackupItem>();
+
+        public static readonly string[] NeverTouchServices = {
+            "Audiosrv","AudioEndpointBuilder","PlugPlay","Power","ProfSvc","Themes","UserManager","Winmgmt","RpcSs","DcomLaunch",
+            "wuauserv","BITS","CryptSvc","TrustedInstaller","UsoSvc","WaaSMedicSvc","DoSvc",
+            "WinDefend","WdNisSvc","Sense","mpssvc","SecurityHealthService","wscsvc","BFE",
+            "Dhcp","Dnscache","NlaSvc","nsi","LanmanWorkstation","WlanSvc","bthserv","BluetoothUserService",
+            "hidserv","DeviceInstall","DsmSvc","StorSvc","EventLog","Schedule","SENS","ShellHWDetection","SystemEventsBroker","TimeBrokerSvc",
+            "WpnService","WpnUserService","StateRepository","AppXSvc","ClipSVC","LicenseManager","InstallService","camsvc",
+            "TextInputManagementService","TabletInputService","MsKeyboardFilter",
+            "RtkAudUService","NVDisplay.ContainerLocalSystem","AMD External Events Utility","igfxCUIService",
+            "PcaSvc","serial","serenum","usbser","ftdibus","ftser2k","SysMain","WSearch","WbioSrv",
+            "XblAuthManager","XblGameSave","XboxNetApiSvc","XboxGipSvc","GameInputSvc","GamingServices","GamingServicesNet",
+            "SharedAccess","FrameServer","CDPSvc","BcastDVRUserService" };
+
+        static bool RegEqual(object cur, object want)
+        {
+            if (cur == null) return false;
+            if (want is byte[] || cur is byte[])
+            {
+                var a = cur as byte[]; var b = want as byte[];
+                return a != null && b != null && a.SequenceEqual(b);
+            }
+            if (want is string) return cur.ToString() == (string)want;
+            try { return (Convert.ToInt64(cur) & 0xffffffffL) == (Convert.ToInt64(want) & 0xffffffffL); }
+            catch { return cur.ToString() == want.ToString(); }
+        }
+
+        static string Show(object v)
+        {
+            if (v == null) return "нет";
+            var b = v as byte[]; if (b != null) return string.Join(",", b);
+            return v.ToString();
+        }
+
+        public void SetReg(string path, string name, object value, RegistryValueKind kind = RegistryValueKind.DWord)
+        {
+            object cur = Util.RegGet(path, name);
+            if (DryRun)
+            {
+                if (!RegEqual(cur, value)) Diff.Add(path.Substring(path.LastIndexOf('\\') + 1) + "\\" + name + " = " + Show(cur) + " → " + Show(value));
+                return;
+            }
+            BackupReg(path, name);
+            if (kind == RegistryValueKind.DWord && !(value is int)) value = unchecked((int)Convert.ToUInt32(value));
+            Util.RegSet(path, name, value, kind);
+        }
+
+        void BackupReg(string path, string name)
+        {
+            var bi = new BackupItem { Type = "reg", Path = path, Name = name };
+            try
+            {
+                string hive = path.Split('\\')[0].TrimEnd(':').ToUpperInvariant();
+                using (var root = RegistryKey.OpenBaseKey(hive == "HKCU" ? RegistryHive.CurrentUser : RegistryHive.LocalMachine, RegistryView.Registry64))
+                using (var k = root.OpenSubKey(path.Substring(path.IndexOf('\\') + 1)))
+                    if (k != null && k.GetValueNames().Contains(name))
+                    {
+                        bi.Existed = true; bi.Kind = k.GetValueKind(name).ToString();
+                        object v = k.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+                        bi.Value = v is byte[] ? Convert.ToBase64String((byte[])v) : v is string[] ? string.Join("\n", (string[])v) : v;
+                    }
+            }
+            catch { }
+            Backup.Add(bi);
+        }
+
+        /// <summary>Тип запуска службы: 4 — отключена, 3 — вручную (только для автоматических).</summary>
+        public bool SetServiceStart(string name, int start)
+        {
+            if (NeverTouchServices.Contains(name)) return false;
+            string p = @"HKLM\SYSTEM\CurrentControlSet\Services\" + name;
+            if (!Util.RegExists(p)) return false;
+            int? cur = Util.RegInt(p, "Start");
+            if (start == 3 && cur != 2) return false;
+            if (cur == start) return false;
+            if (DryRun) { Diff.Add("служба " + name); return true; }
+            SetReg(p, "Start", start);
+            if (start == 4) { try { using (var sc = new ServiceController(name)) if (sc.Status != ServiceControllerStatus.Stopped) sc.Stop(); } catch { } }
+            return true;
+        }
+
+        public bool DisableTask(string folder, string name)
+        {
+            bool? en = Tasks.IsEnabled(folder, name);
+            if (en != true) return false;
+            if (DryRun) { Diff.Add("задача " + name); return true; }
+            Tasks.SetEnabled(folder, name, false);
+            Backup.Add(new BackupItem { Type = "task", Path = folder, Name = name });
+            return true;
+        }
+
+        public void SetPowerPlan(string current, string target)
+        {
+            if (DryRun) { if (current != target) Diff.Add("план питания"); return; }
+            Backup.Add(new BackupItem { Type = "power", Guid = current });
+            int code;
+            Util.Run(Util.Sys32("powercfg.exe"), "/setactive " + target, 10000, out code);
+            if (code != 0) { Util.Run(Util.Sys32("powercfg.exe"), "-duplicatescheme " + target, 10000); Util.Run(Util.Sys32("powercfg.exe"), "/setactive " + target, 10000); }
+        }
+
+        public string Save()
+        {
+            string f = System.IO.Path.Combine(Util.DataDir, "backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json");
+            File.WriteAllText(f, new JavaScriptSerializer().Serialize(Backup), new System.Text.UTF8Encoding(true));
+            return f;
+        }
+
+        public static string UndoLast()
+        {
+            var f = new DirectoryInfo(Util.DataDir).GetFiles("backup-*.json").OrderByDescending(x => x.Name).FirstOrDefault();
+            if (f == null) return "Резервных копий нет — откатывать нечего.";
+            string json = File.ReadAllText(f.FullName).TrimStart('\uFEFF');
+            var items = new JavaScriptSerializer().Deserialize<List<Dictionary<string, object>>>(json.TrimStart().StartsWith("{") ? "[" + json + "]" : json);
+            items.Reverse();
+            int n = 0;
+            foreach (var b in items)
+            {
+                Func<string, string> g = k => b.ContainsKey(k) && b[k] != null ? b[k].ToString() : null;
+                string type = g("Type");
+                try
+                {
+                    switch (type)
+                    {
+                        case "power": Util.Run(Util.Sys32("powercfg.exe"), "/setactive " + g("Guid"), 10000); break;
+                        case "task": Tasks.SetEnabled(g("Path"), g("Name"), true); break;
+                        case "hibernate": if (g("Was") == "True") Util.Run(Util.Sys32("powercfg.exe"), "/hibernate on", 20000); break;
+                        case "lastaccess": Util.Run(Util.Sys32("fsutil.exe"), "behavior set disablelastaccess " + g("Value"), 10000); break;
+                        default:
+                            string path = g("Path"), name = g("Name");
+                            if (g("Existed") == "True")
+                            {
+                                var kind = (RegistryValueKind)Enum.Parse(typeof(RegistryValueKind), g("Kind"));
+                                object v = b["Value"];
+                                if (kind == RegistryValueKind.Binary) v = Convert.FromBase64String(v.ToString());
+                                else if (kind == RegistryValueKind.DWord) v = unchecked((int)Convert.ToInt64(v));
+                                else if (kind == RegistryValueKind.QWord) v = Convert.ToInt64(v);
+                                else if (kind == RegistryValueKind.MultiString) v = v.ToString().Split('\n');
+                                else v = v.ToString();
+                                Util.RegSet(path, name, v, kind);
+                            }
+                            else Util.RegDelete(path, name);
+                            break;
+                    }
+                    n++;
+                }
+                catch { }
+            }
+            File.Move(f.FullName, System.IO.Path.Combine(f.DirectoryName, f.Name.Replace("backup-", "undone-")));
+            return "Откат выполнен: возвращено значений — " + n + " (копия " + f.Name + "). Перезагрузите ПК.";
+        }
+
+        public string RestorePoint(string what)
+        {
+            try
+            {
+                try { using (var sr = new ManagementClass(@"\\.\root\default", "SystemRestore", null)) sr.InvokeMethod("Enable", new object[] { Path.GetPathRoot(Environment.SystemDirectory) }); } catch { }
+                SetReg(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore", "SystemRestorePointCreationFrequency", 0);
+                using (var sr = new ManagementClass(@"\\.\root\default", "SystemRestore", null))
+                {
+                    var inp = sr.GetMethodParameters("CreateRestorePoint");
+                    inp["Description"] = "TuneKit — перед: " + what; inp["RestorePointType"] = 12; inp["EventType"] = 100;
+                    var r = sr.InvokeMethod("CreateRestorePoint", inp, null);
+                    uint code = Convert.ToUInt32(r["ReturnValue"]);
+                    if (code != 0) throw new Exception("код " + code);
+                }
+                return "Создана точка восстановления Windows.";
+            }
+            catch (Exception ex) { return "Точку восстановления создать не удалось (" + ex.Message + "). Резервная копия значений всё равно сохраняется."; }
+        }
+    }
+
+    /// <summary>Планировщик заданий Windows через COM (Schedule.Service).</summary>
+    public static class Tasks
+    {
+        static dynamic Service()
+        {
+            dynamic s = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service"));
+            s.Connect();
+            return s;
+        }
+
+        public static bool? IsEnabled(string folder, string name)
+        {
+            try { dynamic t = Service().GetFolder(folder.TrimEnd('\\').Length == 0 ? "\\" : folder.TrimEnd('\\')).GetTask(name); return (bool)t.Enabled; }
+            catch { return null; }
+        }
+
+        public static void SetEnabled(string folder, string name, bool on)
+        {
+            dynamic t = Service().GetFolder(folder.TrimEnd('\\').Length == 0 ? "\\" : folder.TrimEnd('\\')).GetTask(name);
+            t.Enabled = on;
+        }
+
+        /// <summary>Все задания: (папка с завершающим \, имя, включено).</summary>
+        public static List<Tuple<string, string, bool>> All()
+        {
+            var r = new List<Tuple<string, string, bool>>();
+            try { Walk(Service().GetFolder("\\"), r); } catch { }
+            return r;
+        }
+
+        static void Walk(dynamic f, List<Tuple<string, string, bool>> r)
+        {
+            string path = (string)f.Path; if (!path.EndsWith("\\")) path += "\\";
+            try { foreach (dynamic t in f.GetTasks(1)) r.Add(Tuple.Create(path, (string)t.Name, (bool)t.Enabled)); } catch { }
+            try { foreach (dynamic sub in f.GetFolders(0)) Walk(sub, r); } catch { }
+        }
+    }
+}

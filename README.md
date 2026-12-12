@@ -43,7 +43,6 @@
 | --- | --- |
 | `Документы\TuneKit` | отчёты, резервные копии для отката, замеры |
 | `Program Files\TuneKit` | TuneKit.exe (ставит установщик) |
-| `%LOCALAPPDATA%\TuneKit\app`, `lib` | файлы TuneKit и библиотека датчиков, распакованные из exe |
 | `%LOCALAPPDATA%\TuneKit\update` | скачанное обновление до установки |
 | `%LOCALAPPDATA%\TuneKit\tools` | ZenTimings (распакован из exe) и TestMem5 |
 
@@ -53,7 +52,6 @@
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-Результат: `dist\TuneKit.exe` и `dist\TuneKit-Setup.exe`. Нужны Windows (компилятор C# из .NET Framework 4 есть в каждой Windows 10/11) и для установщика — [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`).
-Без сборки можно запустить `Запустить TuneKit.bat`.
+Результат: `dist\TuneKit.exe` и `dist\TuneKit-Setup.exe`. TuneKit написан на C# (WPF, .NET Framework 4.8 — встроен в Windows 10 1903+ и 11), исходники — в папке `app`. Для сборки нужны [.NET SDK](https://dotnet.microsoft.com/download) (`winget install Microsoft.DotNet.SDK.8`) и для установщика — [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`). Скрипт сам скачивает библиотеку датчиков, драйвер PawnIO и ZenTimings (со сверкой SHA256) и после сборки запускает самопроверку `TuneKit.exe --selftest`.
 
-Выпуск новой версии: поменять `$Version` в `TuneKit.ps1`, затем `git tag vX.Y.Z` и `git push --tags`. GitHub Actions сам соберёт exe и установщик и выложит их в Releases — у всех установленных TuneKit обновление скачается само.
+Выпуск новой версии: поменять `Version` в `app\App.cs`, затем `git tag vX.Y.Z` и `git push --tags`. GitHub Actions сам соберёт exe и установщик и выложит их в Releases — у всех установленных TuneKit обновление скачается само.

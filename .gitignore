@@ -8,3 +8,6 @@ tools/
 build-cache/
 # библиотека датчиков при запуске из исходников (build.ps1 кладёт её в build-cache\lib)
 lib/
+# промежуточные файлы dotnet build
+app/bin/
+app/obj/
