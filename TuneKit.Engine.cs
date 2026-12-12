@@ -379,6 +379,7 @@ namespace TuneKit
         // Встроенные датчики TuneKit (LibreHardwareMonitor, TuneKit.Sensors.cs) — когда HWiNFO не запущен
         public static Func<double[]> External;
         public bool HasLhm, GpuFromLhm;
+        public bool UseHwinfo;
         public double CpuTdcA = double.NaN, CpuEdcA = double.NaN;
         public bool HasCpuSensors { get { return HasHwinfo || HasLhm; } }
         public string CpuSensorSource { get { return HasHwinfo ? "HWiNFO" : HasLhm ? "TuneKit" : ""; } }
@@ -745,7 +746,8 @@ namespace TuneKit
                 RamLoad = 100.0 * RamUsedGB / RamTotalGB;
             }
             try { ReadNvml(); } catch { HasNvml = false; }
-            try { ReadHwinfo(); } catch { HasHwinfo = false; }
+            // источник датчиков ЦП — встроенный (TuneKit.Sensors.cs); чтение общей памяти HWiNFO выключено
+            if (UseHwinfo) { try { ReadHwinfo(); } catch { HasHwinfo = false; } } else ClearHw();
             try { ReadNet(); } catch { }
             lock (lk)
             {

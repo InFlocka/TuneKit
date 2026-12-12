@@ -1,14 +1,13 @@
-﻿# TuneKit — внешние программы: ZenTimings (тайминги), TestMem5 (тест памяти), HWiNFO (датчики и запись сессии).
+﻿# TuneKit — внешние программы: ZenTimings (тайминги), TestMem5 (тест памяти).
 # Подключается из TuneKit.ps1 (dot-source). Нужны $Here и $DataDir.
 
 # ---------- где лежат программы ----------
 function Get-ToolPath([string]$Name) {
-    # для проверки: TUNEKIT_HIDE_TOOLS=HWiNFO,ZenTimings,TM5 — TuneKit ведёт себя так, будто программ нет
+    # для проверки: TUNEKIT_HIDE_TOOLS=ZenTimings,TM5 — TuneKit ведёт себя так, будто программ нет
     if ($env:TUNEKIT_HIDE_TOOLS -and (($env:TUNEKIT_HIDE_TOOLS -split ',') -contains $Name)) { return $null }
     $cands = switch ($Name) {
         'ZenTimings' { @("$ToolsDir\ZenTimings\ZenTimings.exe", "$Here\tools\ZenTimings\ZenTimings.exe", "$Here\..\RAM\ZenTimings\ZenTimings.exe") }
         'TM5' { @("$ToolsDir\TestMem5\TM5.exe", "$Here\tools\TestMem5\TM5.exe", "$Here\..\RAM\TestMem5\TM5.exe") }
-        'HWiNFO' { @("$ToolsDir\HWiNFO64\HWiNFO64.EXE", "$Here\tools\HWiNFO64\HWiNFO64.EXE", "$env:ProgramFiles\HWiNFO64\HWiNFO64.EXE", "${env:ProgramFiles(x86)}\HWiNFO64\HWiNFO64.EXE", "${env:ProgramFiles(x86)}\HWiNFO\HWiNFO64.EXE") }
     }
     foreach ($c in $cands) { if ($c -and (Test-Path $c)) { return (Resolve-Path $c).Path } }
     $null
@@ -130,7 +129,6 @@ function Get-TimingNotes($S) {
 $script:ToolUrls = @{
     ZenTimings = 'https://github.com/irusanov/ZenTimings/releases'
     TM5        = 'https://github.com/CoolCmd/TestMem5/releases'
-    HWiNFO     = 'https://www.hwinfo.com/download/'
 }
 
 # ---------- автоматическая установка ZenTimings / TestMem5 с официальных страниц GitHub ----------
@@ -180,33 +178,18 @@ function Install-Tool([string]$Name) {
 
 # ---------- фоновая установка при первом запуске: пользователю ничего не нужно нажимать ----------
 $script:ToolJobs = @{}
-$script:ToolNames = @{ ZenTimings = 'ZenTimings'; TM5 = 'TestMem5'; HWiNFO = 'HWiNFO' }
+$script:ToolNames = @{ ZenTimings = 'ZenTimings'; TM5 = 'TestMem5' }
 
 function Test-ToolJob([string]$Name) { [bool]($script:ToolJobs[$Name] -and $script:ToolJobs[$Name].State -eq 'Running') }
 
 function Start-ToolJob([string]$Name) {
     if (Test-ToolJob $Name) { return }
-    if ($Name -eq 'HWiNFO') {
-        # HWiNFO нельзя распространять внутри TuneKit (лицензия), ставим официальный пакет через winget
-        $script:ToolJobs[$Name] = Start-Job -ScriptBlock {
-            $w = Get-Command winget.exe -ErrorAction SilentlyContinue
-            if (-not $w) { $w = Get-Item "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe" -ErrorAction SilentlyContinue }
-            if (-not $w) { throw 'в Windows нет winget (Установщик приложений)' }
-            # уже установлен (например, в другую папку) — не переустанавливаем: установщик закрыл бы запущенный HWiNFO
-            $l = & $w.Source list --id REALiX.HWiNFO -e --accept-source-agreements --disable-interactivity 2>&1 | Out-String
-            if ($l -match 'REALiX\.HWiNFO') { return 'HWiNFO уже установлен — переустановка не нужна' }
-            $o = & $w.Source install --id REALiX.HWiNFO -e --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 | Out-String
-            "winget: код $LASTEXITCODE"
-        }
-    }
-    else {
-        $script:ToolJobs[$Name] = Start-Job -ScriptBlock {
-            param($h, $t, $v, $n)
-            $Here = $h; $ToolsDir = $t; $Version = $v; $DataDir = [IO.Path]::GetTempPath()
-            . (Join-Path $h 'TuneKit.Tools.ps1')
-            Install-Tool $n
-        } -ArgumentList $Here, $ToolsDir, $Version, $Name
-    }
+    $script:ToolJobs[$Name] = Start-Job -ScriptBlock {
+        param($h, $t, $v, $n)
+        $Here = $h; $ToolsDir = $t; $Version = $v; $DataDir = [IO.Path]::GetTempPath()
+        . (Join-Path $h 'TuneKit.Tools.ps1')
+        Install-Tool $n
+    } -ArgumentList $Here, $ToolsDir, $Version, $Name
 }
 
 function Start-ToolAutoInstall {
@@ -214,7 +197,6 @@ function Start-ToolAutoInstall {
     $isRyzen = "$((Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1).Name)" -match 'Ryzen|Threadripper|EPYC|Athlon'
     if (-not (Get-ToolPath 'TM5')) { Start-ToolJob 'TM5' }
     if ($isRyzen -and -not (Get-ToolPath 'ZenTimings')) { Start-ToolJob 'ZenTimings' }
-    # HWiNFO больше не нужен: датчики встроены (TuneKit.Sensors.cs). Никаких всплывающих окон при запуске.
 }
 
 function Update-ToolJobs {
@@ -227,16 +209,9 @@ function Update-ToolJobs {
         $script:ToolJobs.Remove($n)
         $ok = [bool](Get-ToolPath $n)
         $label = $script:ToolNames[$n]
-        if ($n -eq 'HWiNFO') {
-            $script:HwInstalled = $null; try { Update-HwHint } catch { }
-            if ($ok) { Set-Status 'HWiNFO установлен. Нажмите «Запустить HWiNFO» на вкладке «Датчики».' }
-            else { Set-Status "HWiNFO установить не удалось ($msg). Нажмите кнопку ещё раз — откроется официальный сайт." }
-        }
-        else {
-            try { Update-MemTools } catch { }
-            if ($ok) { Set-Status "$label готов ($msg)." }
-            else { Set-Status "$label не скачался ($msg). На вкладке «3. Память» есть кнопка «Скачать $label»." }
-        }
+        try { Update-MemTools } catch { }
+        if ($ok) { Set-Status "$label готов ($msg)." }
+        else { Set-Status "$label не скачался ($msg). На вкладке «3. Память» есть кнопка «Скачать $label»." }
     }
 }
 
@@ -329,29 +304,3 @@ function Get-MemTestHistory {
     try { @(Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ }) } catch { @() }
 }
 
-# ---------- HWiNFO ----------
-function Start-HwinfoForTuneKit {
-    $exe = Get-ToolPath 'HWiNFO'
-    if (-not $exe) { return 'HWiNFO не найден. Установите его с hwinfo.com и нажмите кнопку ещё раз.' }
-    $run = @(Get-Process HWiNFO64, HWiNFO32 -ErrorAction SilentlyContinue)
-    if ($run.Count) {
-        # только что закрытый HWiNFO ещё завершается (окна уже нет) — даём ему до 5 секунд
-        if (@($run | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }).Count -eq 0) { foreach ($p in $run) { [void]$p.WaitForExit(5000) } }
-        if (Get-Process HWiNFO64, HWiNFO32 -ErrorAction SilentlyContinue) { return 'HWiNFO уже запущен — TuneKit подключится к нему, как только в нём включена общая память.' }
-    }
-    # Режим «только датчики» ставим, только если пользователь сам его ещё не выбирал (ключа нет в INI);
-    # свои настройки пользователя не перезаписываем
-    $ini = Join-Path (Split-Path $exe) (([IO.Path]::GetFileNameWithoutExtension($exe)) + '.INI')
-    try {
-        $lines = @(); if (Test-Path $ini) { $lines = @(Get-Content $ini -Encoding Default) }
-        if (-not ($lines -match '^SensorsOnly=')) {
-            if (-not ($lines -match '^\[Settings\]')) { $lines = @('[Settings]') + $lines }
-            $ix = [array]::IndexOf($lines, ($lines -match '^\[Settings\]')[0])
-            $lines = @($lines[0..$ix]) + 'SensorsOnly=1' + @($lines | Select-Object -Skip ($ix + 1))
-            Set-Content -Path $ini -Value $lines -Encoding Default
-        }
-    }
-    catch { }   # нет прав на папку HWiNFO — просто запустим как есть
-    Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe)
-    'HWiNFO запущен.'
-}

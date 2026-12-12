@@ -91,9 +91,9 @@ namespace TuneKit
                 {
                     double[] s = Snapshot();
                     DriverMissing = double.IsNaN(s[0]) && double.IsNaN(s[1]) && !PawnIoInstalled();
-                    Ready = true;
                     Status = !double.IsNaN(s[0]) || !double.IsNaN(s[1]) ? "работают"
                            : DriverMissing ? "нет драйвера PawnIO" : "процессор не отдаёт данные";
+                    Ready = true;   // после Status: интерфейс не должен увидеть Ready со старым «запускаются…»
                 }
                 int ms = 1000 - (int)(DateTime.UtcNow - t0).TotalMilliseconds;
                 if (ms > 0) Thread.Sleep(ms);

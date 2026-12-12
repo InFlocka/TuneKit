@@ -67,7 +67,7 @@ function Get-MeasureState {
     }
     $m = $script:Mon
     if ($m -and -not [double]::IsNaN($m.PptPct) -and $m.PptPct -gt 15 -and -not [double]::IsNaN($m.CpuPower)) {
-        $s['Лимит мощности PPT (по HWiNFO)'] = "≈ $([math]::Round($m.CpuPower / ($m.PptPct / 100) / 5) * 5) Вт"
+        $s['Лимит мощности PPT (по датчикам)'] = "≈ $([math]::Round($m.CpuPower / ($m.PptPct / 100) / 5) * 5) Вт"
     }
     [pscustomobject]$s
 }
