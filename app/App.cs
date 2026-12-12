@@ -8,7 +8,7 @@ namespace TuneKit
 {
     public static class App
     {
-        public const string Version = "2.0.0";
+        public const string Version = "2.0.1";
         public static Mutex Single;
 
         [STAThread]

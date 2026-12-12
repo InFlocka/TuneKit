@@ -482,7 +482,7 @@ namespace TuneKit
             foreach (var r in rows)
             {
                 int c = r.Combo.SelectedIndex, core = info.CoreOfCpu(c);
-                var clash = rows.Where(o => o != r && info.CoreOfCpu(o.Combo.SelectedIndex) == core).Select(o => o.Tweak.Device.Role == "GPU" ? "видеокарта" : o.Tweak.Device.Role == "NET" ? "сеть" : o.Tweak.Title).ToList();
+                var clash = rows.Where(o => o != r && o.Tweak.Key && (r.Tweak.Key || Tweaks.IrqRank(o.Tweak.Device) <= 1) && info.CoreOfCpu(o.Combo.SelectedIndex) == core).Select(o => o.Tweak.Device.Role == "GPU" ? "видеокарта" : o.Tweak.Device.Role == "NET" ? "сеть" : o.Tweak.Title).ToList();
                 string text; bool ok;
                 if (core == 0) { text = "⚠ Ядро 0 занято самой Windows — выберите другое."; ok = false; }
                 else if (clash.Count > 0) { text = "⚠ То же физическое ядро, что у: " + string.Join(", ", clash) + "."; ok = false; }
@@ -498,11 +498,12 @@ namespace TuneKit
                 for (int x = 0; x < r.Combo.Items.Count; x++)
                 {
                     int xc = info.CoreOfCpu(x);
-                    var owners = rows.Where(o => o != r && info.CoreOfCpu(o.Combo.SelectedIndex) == xc).Select(o => o.Tweak.Device.Role == "GPU" ? "видеокарта" : o.Tweak.Device.Role == "NET" ? "сеть" : o.Tweak.Device.Attached.Count > 0 ? "USB: " + o.Tweak.Device.Attached[0].Name : "USB").Distinct().ToList();
+                    var owners = rows.Where(o => o != r && o.Tweak.Key && (r.Tweak.Key || Tweaks.IrqRank(o.Tweak.Device) <= 1) && info.CoreOfCpu(o.Combo.SelectedIndex) == xc).Select(o => o.Tweak.Device.Role == "GPU" ? "видеокарта" : o.Tweak.Device.Role == "NET" ? "сеть" : o.Tweak.Device.Attached.Count > 0 ? "USB: " + o.Tweak.Device.Attached[0].Name : "USB").Distinct().ToList();
                     string kind, why;
                     if (xc == 0) { kind = "bad"; why = "Нельзя: ядро 0 — на нём работает сама Windows."; bad.Add(new KeyValuePair<string, int>("Windows", x)); }
                     else if (owners.Count > 0) { kind = "bad"; why = "Нельзя: это физическое ядро уже у: " + string.Join(", ", owners) + "."; bad.Add(new KeyValuePair<string, int>(string.Join(", ", owners), x)); }
                     else if (Tweaks.IsECore(info, x, maxEff)) { kind = "worse"; why = "Можно, но хуже: E-ядро медленнее P-ядер."; worse.Add(x); }
+                    else if (r.Tweak.Key && rows.Any(o => o != r && !o.Tweak.Key && info.CoreOfCpu(o.Combo.SelectedIndex) == xc)) { kind = "worse"; why = "Можно, но хуже: на этом ядре неважное устройство (" + string.Join(", ", rows.Where(o => o != r && !o.Tweak.Key && info.CoreOfCpu(o.Combo.SelectedIndex) == xc).Select(o => o.Tweak.Title)) + ")."; worse.Add(x); }
                     else if (x == r.Tweak.RecCpu) { kind = "best"; why = "Рекомендуем: свободное быстрое ядро " + xc + "."; good.Add(x); }
                     else if (first.Contains(x)) { kind = "good"; why = "Можно: свободное ядро " + xc + ", первый поток."; good.Add(x); }
                     else { int f = first.FirstOrDefault(y => info.CoreOfCpu(y) == xc); kind = "worse"; why = "Можно, но хуже: второй поток ядра " + xc + " (делит ядро с CPU " + f + "). Лучше CPU " + f + "."; worse.Add(x); }

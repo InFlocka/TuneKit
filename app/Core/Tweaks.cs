@@ -15,6 +15,7 @@ namespace TuneKit
         public int RecCpu = -1;    // для прерываний: рекомендуемый логический процессор
         public string Why = "";    // почему рекомендуем именно его
         public string Attached = ""; // для USB: что подключено к контроллеру
+        public bool Key;             // для прерываний: важное устройство (своё ядро)
         public Action<ChangeSet, TweakItem> Apply;
         public List<PowerPlan> Plans;
         public string CurGuid, Guid;
@@ -45,6 +46,19 @@ namespace TuneKit
             if (byScore)
                 return good.OrderByDescending(c => { double v; return CoreScores.TryGetValue(i.CoreOfCpu(c), out v) ? v : 0; }).ToList();
             return good.Where(c => i.CoreOfCpu(c) != 1).Concat(good.Where(c => i.CoreOfCpu(c) == 1)).ToList();
+        }
+
+        /// <summary>Встроенное видео процессора (Radeon Graphics в Ryzen, Intel UHD/Iris) или базовый адаптер Windows.</summary>
+        public static bool IsIntegratedGpu(IrqDevice d)
+        {
+            return Regex.IsMatch(d.Name ?? "", @"^(AMD )?Radeon\(TM\) Graphics$|^AMD Radeon Graphics$|Radeon\(TM\) Vega|Radeon\(TM\) \d{3}M|Radeon \d{3}M|Intel.*(UHD|Iris|HD Graphics|Arc\(TM\) Graphics)|Microsoft Basic", RegexOptions.IgnoreCase);
+        }
+
+        /// <summary>Важное для игры устройство: ему — своё физическое ядро. Остальным своё ядро не нужно.</summary>
+        public static bool IsKeyIrq(IrqDevice d)
+        {
+            int r = IrqRank(d);
+            return r == 0 || r == 1 || r == 2 || r == 4;
         }
 
         public static bool ScoresKnown { get { return CoreScores.Count(k => k.Key != 0) >= 3; } }
@@ -124,34 +138,54 @@ namespace TuneKit
             bool byScore;
             var cand = IrqCandidates(i, out byScore);
             int maxEff = i.EffClass.Length > 0 ? i.EffClass.Max() : 0;
-            var devs = i.Irq.OrderBy(IrqRank).ThenBy(d => d.Attached.Count).ToList();   // при равенстве — контроллер, где меньше устройств (мышь там одна)
+            // встроенное видео не трогаем, если есть отдельная видеокарта: монитор подключён к ней, игра идёт через неё
+            bool hasDiscrete = i.Irq.Any(d => d.Role == "GPU" && !IsIntegratedGpu(d));
+            var devs = i.Irq.Where(d => !(hasDiscrete && d.Role == "GPU" && IsIntegratedGpu(d)))
+                            .OrderBy(d => IsKeyIrq(d) ? 0 : 1).ThenBy(IrqRank).ThenBy(d => d.Attached.Count).ToList();   // при равенстве — контроллер, где меньше устройств (мышь там одна)
             var recUsed = new HashSet<int>();   // физические ядра, уже отданные (по рекомендации) более важным устройствам
-            var curUsed = new HashSet<int>();   // физические ядра, на которых сейчас стоят более важные устройства
+            var curUsed = new HashSet<int>();
+            var keyRecs = new List<KeyValuePair<int, int>>();   // (ранг, CPU) — куда уже рекомендованы важные устройства
+            // когда свободных ядер нет: делим ядро с наименее важным из важных (клавиатура, сеть), а не с видеокартой и мышью
+            Func<int> shareCpu = () => keyRecs.Count == 0 ? cand.Last() : keyRecs.OrderByDescending(k => k.Key).ThenBy(k => keyRecs.Count(x => i.CoreOfCpu(x.Value) == i.CoreOfCpu(k.Value))).First().Value;   // физические ядра, на которых сейчас стоят более важные устройства
             foreach (var d in devs)
             {
                 string roleName = d.Role == "GPU" ? "Видеокарта" : d.Role == "USB" ? "USB-контроллер" : "Сеть";
-                bool wifi = IrqRank(d) == 5;
+                bool key = IsKeyIrq(d);
                 int curCpu = d.Cpus.Length > 0 ? d.Cpus[0] : -1;
                 int curCore = curCpu >= 0 ? i.CoreOfCpu(curCpu) : -1;
                 bool curValid = curCpu >= 0 && curCore != 0 && !IsECore(i, curCpu, maxEff) && curCpu < 64;
                 // рекомендация: без «Теста по ядрам» ни одно ядро не быстрее другого — правильный текущий выбор оставляем
                 int recCpu = -1; string why;
-                if (curValid && !recUsed.Contains(curCore) && (!byScore || cand.Take(Math.Max(1, devs.Count)).Contains(curCpu)))
+                if (!key)
+                {
+                    // неважное устройство: своё ядро не забираем; если сейчас стоит на ядре важного — предлагаем свободное
+                    bool onKey = curCore >= 0 && recUsed.Contains(curCore);
+                    var free = cand.Where(c => !recUsed.Contains(i.CoreOfCpu(c))).ToList();
+                    recCpu = curCpu >= 0 && !onKey && curCore != 0 ? curCpu : free.Count > 0 ? free[0] : shareCpu();
+                    why = onKey ? "Сейчас делит ядро с важным устройством (видеокарта, мышь, сеть) — лучше перенести на свободное."
+                        : "На игру почти не влияет — можно не трогать. Своё ядро ему не нужно.";
+                }
+                else if (curValid && !recUsed.Contains(curCore) && (!byScore || cand.Take(Math.Max(1, devs.Count)).Contains(curCpu)))
                 { recCpu = curCpu; why = "Сейчас уже правильно: своё ядро, не ядро 0 — менять не нужно."; }
                 else
                 {
-                    recCpu = cand.FirstOrDefault(c => !recUsed.Contains(i.CoreOfCpu(c)));
-                    if (!cand.Any(c => !recUsed.Contains(i.CoreOfCpu(c)))) recCpu = cand[recUsed.Count % cand.Count];
-                    why = curCpu < 0 ? "Сейчас Windows сама решает, где обрабатывать (обычно ядро 0, где и так много работы)." :
+                    var free = cand.Where(c => !recUsed.Contains(i.CoreOfCpu(c))).ToList();
+                    recCpu = free.Count > 0 ? free[0] : shareCpu();
+                    why = curCpu < 0 ? "Сейчас Windows сама выбирает ядро (часто ядро 0, где и так много работы)." :
                           curCore == 0 ? "Сейчас стоит на ядре 0 — там работает сама Windows." :
                           IsECore(i, curCpu, maxEff) ? "Сейчас стоит на E-ядре — оно медленнее." :
                           recUsed.Contains(curCore) ? "Сейчас делит физическое ядро с более важным устройством." :
                           "По «Тесту по ядрам» есть ядро быстрее.";
-                    if (cand.Count(c => true) <= recUsed.Count) why += " Свободных ядер меньше, чем устройств — менее важные делят ядро, это нормально.";
+                    if (cand.Count <= recUsed.Count) why += " Свободных ядер меньше, чем устройств — менее важные делят ядро, это нормально.";
                 }
-                recUsed.Add(i.CoreOfCpu(recCpu));
-                bool bad = curCpu < 0 || curCore == 0 || curUsed.Contains(curCore) || IsECore(i, curCpu, maxEff);
-                if (curCore >= 0) curUsed.Add(curCore);
+                bool bad;
+                if (key)
+                {
+                    recUsed.Add(i.CoreOfCpu(recCpu)); keyRecs.Add(new KeyValuePair<int, int>(IrqRank(d), recCpu));
+                    bad = curCpu < 0 || curCore == 0 || curUsed.Contains(curCore) || IsECore(i, curCpu, maxEff);
+                    if (curCore >= 0) curUsed.Add(curCore);
+                }
+                else bad = curCore >= 0 && curUsed.Contains(curCore);   // мешает важному устройству
                 string title = roleName;
                 if (d.Role == "USB")
                 {
@@ -162,9 +196,9 @@ namespace TuneKit
                 {
                     Kind = "irq", Title = title, Current = d.Name,
                     Now = curCpu >= 0 ? string.Join(", ", d.Cpus.Select(c => i.FormatCpu(c))) : "не задано — решает Windows",
-                    Default = !wifi && bad && recCpu != curCpu, Ok = !bad,
+                    Default = bad && recCpu != curCpu, Ok = !bad, Key = key,
                     Device = d, RecCpu = recCpu, Why = why, Attached = AttachedText(d),
-                    Cpu = bad || curCpu < 0 ? recCpu : curCpu,   // плохой текущий выбор — сразу предлагаем рекомендуемый
+                    Cpu = bad || (curCpu < 0 && key) ? recCpu : curCpu < 0 ? recCpu : curCpu,   // плохой текущий выбор — сразу предлагаем рекомендуемый
                     Apply = (c, t) =>
                     {
                         string p = t.Device.Base + @"\Affinity Policy";
