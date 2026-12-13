@@ -45,9 +45,22 @@ namespace TuneKit
         }
     }
 
-    class Gauge
+    class Gauge : Anim.ITween
     {
         public Path Arc; public TextBlock Value, Sub; public double Max; public string Color; public double Warn, Hot; public double Last = -1;
+        // плавная «стрелка»: показанное значение догоняет новое за ~0,3 с
+        public double ShownF, TargetF, ShownV, TargetV; public string Final = "—", Fmt = "0"; public bool Off = true;
+        public Func<double, Geometry> ArcOf;
+        public bool Step(double k)
+        {
+            if (Off) return false;
+            ShownF += (TargetF - ShownF) * k; ShownV += (TargetV - ShownV) * k;
+            bool done = Math.Abs(TargetF - ShownF) < 0.0015 && Math.Abs(TargetV - ShownV) < Math.Max(0.05, Math.Abs(TargetV) * 0.003);
+            if (done) { ShownF = TargetF; ShownV = TargetV; }
+            Arc.Data = ArcOf(ShownF);
+            Value.Text = done ? Final : ShownV.ToString(Fmt, Loc.Culture);
+            return !done;
+        }
     }
 
     class Chart
@@ -103,6 +116,7 @@ namespace TuneKit
 
         // замеры
         Bench bench; MeasPending measPending;
+        List<TraceItem> traces;
 
         // обновления и драйвер
         Task<UpdateInfo> updTask; bool updManual;
@@ -137,6 +151,7 @@ namespace TuneKit
             dashTimer.Tick += (s, e) => { if (Tabs.SelectedIndex == 0) try { UpdateDashboard(); } catch { } };
             optTimer.Tick += (s, e) => OptTick();
             testTimer.Start(); toolTimer.Start(); dashTimer.Start(); optTimer.Start();
+            Loaded += (s, e) => Anim.Rise(Root, 0, 8, 420);
             ContentRendered += OnRendered;
             Closing += OnClosing;
         }
@@ -167,7 +182,7 @@ namespace TuneKit
         void Say(string q, string title = "TuneKit") { MessageBox.Show(this, q, title); }
         static void Open(string target) { try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); } catch { } }
 
-        TextBlock TB(string text, string color = "#E6E8EC", double size = 13, FontWeight? weight = null)
+        TextBlock TB(string text, string color = "#E7EDF3", double size = 13, FontWeight? weight = null)
         {
             return new TextBlock { Text = text, Foreground = B(color), FontSize = size, FontWeight = weight ?? FontWeights.Normal };
         }
@@ -205,6 +220,17 @@ namespace TuneKit
                 string r = ChangeSet.UndoLast(); TxtOpt.Visibility = Visibility.Visible; TxtOpt.AppendText("\r\n" + r + "\r\n"); SetStatus(r);
             };
             BtnOptApply.Click += (s, e) => ApplyOpt();
+            BtnUndoAll.Click += (s, e) => UndoAllUi(TxtApply);
+            BtnPing.Click += (s, e) => RunNetTest();
+            BtnFixDns.Click += (s, e) => RunRepair(Loc.T("Очистка кэша DNS"), null, false, () => Repair.FlushDns());
+            BtnFixNet.Click += (s, e) => RunRepair(Loc.T("Сброс сети"), Loc.T("Сбросить сетевые настройки Windows (Winsock, TCP/IP, DNS)?\nПосле этого нужна перезагрузка. Вручную заданные IP-адреса и DNS сбросятся на автоматические; VPN-программы, возможно, придётся переустановить."), true, () => Repair.ResetNetwork());
+            BtnFixAudio.Click += (s, e) => RunRepair(Loc.T("Перезапуск звука"), null, true, () => Repair.RestartAudio());
+            BtnFixShaders.Click += (s, e) =>
+            {
+                double mb = Repair.ShaderCacheMB();
+                RunRepair(Loc.T("Очистка кэша шейдеров"), Loc.F("Очистить кэш шейдеров ({0} МБ)? Закройте игры.\nПервые запуски игр после этого будут дольше: кэш соберётся заново.", mb.ToString("0", Ru)), false, () => Repair.ClearShaderCache());
+            };
+            BtnOptUndoAll.Click += (s, e) => UndoAllUi(TxtOpt);
             GaugeGrid.SizeChanged += (s, e) =>
             {
                 int c = GaugeGrid.ActualWidth < 900 ? 3 : 6;
@@ -240,6 +266,61 @@ namespace TuneKit
             CmbMeasPreset.SelectionChanged += (s, e) => { if (CmbMeasPreset.SelectedItem != null) TxtMeasName.Text = CmbMeasPreset.SelectedItem.ToString(); };
             BtnMeasure.Click += (s, e) => { try { StartMeasure(); } catch (Exception ex) { TxtMeasState.Text = Loc.T("Ошибка: ") + ex.Message; BtnMeasure.Content = Loc.T("▶ Сделать замер (~1,5 мин)"); } };
             Tabs.SelectionChanged += (s, e) => { if (e.OriginalSource == Tabs && Tabs.SelectedIndex == 3) try { UpdateMemTools(); } catch { } };
+            Tabs.SelectionChanged += (s, e) => { if (e.OriginalSource == Tabs) AnimatePage(true); };
+        }
+
+        // смена вкладки: страница поднимается и проявляется, карточки появляются по очереди
+        void AnimatePage(bool whole)
+        {
+            if (!Anim.On) return;
+            var page = Tabs.Template.FindName("PART_SelectedContentHost", Tabs) as UIElement;
+            if (page == null) return;
+            if (whole) Anim.Rise(page, 0, 10, 240);
+            Dispatcher.BeginInvoke(new Action(() => Anim.Stagger(page)), DispatcherPriority.Loaded);
+        }
+
+        bool netBusy;
+        async void RunNetTest()
+        {
+            if (netBusy) return;
+            netBusy = true; BtnPing.IsEnabled = false;
+            int sec = int.Parse(((ComboBoxItem)CmbPingSec.SelectedItem).Content.ToString());
+            string host = TxtPingHost.Text;
+            try
+            {
+                var progress = new Action<string>(m => Dispatcher.BeginInvoke(new Action(() => Status.Text = Loc.T("Сеть: ") + m)));
+                var res = await Task.Run(() => NetTest.Run(host, sec, 250, progress));
+                if (closing) return;
+                AddTestLog("\r\n" + NetTest.Format(res));
+                SetStatus(NetTest.Verdict(res).FirstOrDefault() ?? Loc.T("Готово."));
+            }
+            catch (Exception ex) { SetStatus(Loc.T("Ошибка: ") + ex.Message); }
+            finally { netBusy = false; BtnPing.IsEnabled = true; }
+        }
+
+        async void RunRepair(string name, string confirm, bool needAdmin, Func<string> act)
+        {
+            if (needAdmin && !isAdmin) { Say(Loc.T("Нужны права администратора: перезапустите TuneKit от имени администратора.")); return; }
+            if (confirm != null && !Ask(confirm)) return;
+            Cursor = Cursors.Wait; SetStatus(name + "…");
+            try
+            {
+                string r = await Task.Run(act);
+                AddTestLog("\r\n" + name + "\r\n" + r + "\r\n");
+                SetStatus(name + Loc.T(": готово."));
+            }
+            catch (Exception ex) { SetStatus(name + ": " + ex.Message); }
+            finally { Cursor = null; }
+        }
+
+        void UndoAllUi(TextBox log)
+        {
+            int n = ChangeSet.BackupCount();
+            if (n == 0) { SetStatus(Loc.T("Резервных копий нет — откатывать нечего.")); return; }
+            if (!Ask(Loc.F("Вернуть ВСЕ настройки, которые менял TuneKit (резервных копий: {0}), к исходным значениям?\nОчистку диска и удалённые приложения вернуть нельзя.", n))) return;
+            Cursor = Cursors.Wait;
+            try { string r = ChangeSet.UndoAll(); log.Visibility = Visibility.Visible; log.AppendText("\r\n" + r + "\r\n"); SetStatus(r); }
+            finally { Cursor = null; }
         }
 
         void InitHeader()
@@ -316,6 +397,7 @@ namespace TuneKit
                 var progress = new Action<string>(m => Dispatcher.BeginInvoke(new Action(() => Status.Text = Loc.T("Сканирование: ") + m)));
                 info = await Task.Run(() => SystemInfo.Scan(progress));
                 if (closing) return;
+                try { traces = await Task.Run(() => TraceCheck.Run()); } catch { traces = null; }
                 TxtInfo.Text = info.Format();
                 var recs = Recommendations.For(info);
                 TxtRec.Text = Recommendations.Format(recs);
@@ -329,6 +411,7 @@ namespace TuneKit
                 if (closing) return;
                 BuildOptPanel(items);
                 UpdateIrqTags();
+                if (new[] { 1, 4, 5, 6 }.Contains(Tabs.SelectedIndex)) AnimatePage(false);   // новые карточки — плавно
                 SetStatus(Loc.T("Готово: ") + DateTime.Now.ToString("HH:mm:ss") + Loc.T(". Рекомендации — во вкладке «Анализ», BIOS — «6. BIOS», замеры до/после — «7. Замеры»."));
             }
             catch (Exception ex) { SetStatus(Loc.T("Ошибка сканирования: ") + ex.Message); }
@@ -339,13 +422,13 @@ namespace TuneKit
         // ---------- общий минималистичный стиль: карточки, строки, метки ----------
         Border Card(string title, string sub, UIElement headerRight = null)
         {
-            var card = new Border { Background = B("#181B21"), BorderBrush = B("#262B35"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 12, 16, 6), Margin = new Thickness(0, 0, 0, 12) };
+            var card = new Border { Background = B("#10161D"), BorderBrush = B("#1C2633"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 12, 16, 6), Margin = new Thickness(0, 0, 0, 12) };
             var sp = new StackPanel();
             var hd = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
             if (headerRight != null) { DockPanel.SetDock(headerRight, Dock.Right); hd.Children.Add(headerRight); }
             var tt = new StackPanel();
             tt.Children.Add(new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.SemiBold });
-            if (!string.IsNullOrEmpty(sub)) tt.Children.Add(new TextBlock { Text = sub, Foreground = B("#8B93A1"), FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+            if (!string.IsNullOrEmpty(sub)) tt.Children.Add(new TextBlock { Text = sub, Foreground = B("#8394A2"), FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
             hd.Children.Add(tt);
             sp.Children.Add(hd);
             card.Child = sp;
@@ -357,27 +440,41 @@ namespace TuneKit
         {
             return new Border
             {
-                Background = B(ok ? "#12301F" : "#33270F"), CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 2, 9, 3), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right,
+                Background = B(ok ? "#12301F" : "#33270F"), CornerRadius = new CornerRadius(12), Padding = new Thickness(9, 2, 9, 3), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right,
                 Child = new TextBlock { Text = text, FontSize = 12, Foreground = B(ok ? "#4ADE80" : "#FBBF24") }
             };
         }
 
         /// <summary>Строка карточки: [галочка] заголовок + пояснение слева, элемент справа; тонкая линия сверху.</summary>
-        Grid Row(CheckBox cb, string title, string detail, UIElement right, bool first)
+        Grid Row(CheckBox cb, string title, string detail, UIElement right, bool first, string checkWarn = null, bool applied = false)
         {
             var g = new Grid { Margin = new Thickness(0, first ? 2 : 0, 0, 0) };
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var line = new Border { BorderBrush = B("#232833"), BorderThickness = new Thickness(0, first ? 0 : 1, 0, 0) };
+            var line = new Border { BorderBrush = B("#18212B"), BorderThickness = new Thickness(0, first ? 0 : 1, 0, 0) };
             Grid.SetColumnSpan(line, 3); g.Children.Add(line);
             if (cb != null) { cb.VerticalAlignment = VerticalAlignment.Top; cb.Margin = new Thickness(0, 12, 0, 0); g.Children.Add(cb); }
             var tx = new StackPanel { Margin = new Thickness(0, 9, 12, 9) };
             tx.Children.Add(new TextBlock { Text = title, FontSize = 13.5, TextWrapping = TextWrapping.Wrap });
-            if (!string.IsNullOrEmpty(detail)) tx.Children.Add(new TextBlock { Text = detail, Foreground = B("#8B93A1"), FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+            if (!string.IsNullOrEmpty(detail)) tx.Children.Add(new TextBlock { Text = detail, Foreground = B("#8394A2"), FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+            if (!string.IsNullOrEmpty(checkWarn)) tx.Children.Add(CheckWarnLine(checkWarn, applied));
             Grid.SetColumn(tx, 1); g.Children.Add(tx);
             if (right != null) { Grid.SetColumn(right, 2); g.Children.Add(right); if (right is FrameworkElement) ((FrameworkElement)right).Margin = new Thickness(0, 9, 0, 9); }
             return g;
+        }
+
+        // Жёлтая строка «⚠ Проверка на читы…»: пункт может помешать проверке ПК на GTA 5 RP-серверах
+        UIElement CheckWarnLine(string reason, bool applied)
+        {
+            var dp = new DockPanel { Margin = new Thickness(0, 5, 0, 0) };
+            var ic = new TextBlock { Text = "\uE7BA", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), Foreground = B("#FBBF24"), FontSize = 12.5, Margin = new Thickness(0, 2, 6, 0), VerticalAlignment = VerticalAlignment.Top };
+            DockPanel.SetDock(ic, Dock.Left); dp.Children.Add(ic);
+            var t = new TextBlock { Foreground = B("#FBBF24"), FontSize = 12.5, TextWrapping = TextWrapping.Wrap };
+            t.Inlines.Add(new System.Windows.Documents.Run(Loc.T("Проверка на читы (GTA 5 RP, Majestic): ")) { FontWeight = FontWeights.SemiBold });
+            t.Inlines.Add(new System.Windows.Documents.Run(reason + " " + (applied ? Loc.T("Уже применено на этом ПК: если играете на таких серверах, это стоит вернуть.") : Loc.T("Если играете на таких серверах — лучше не отмечать."))));
+            dp.Children.Add(t);
+            return dp;
         }
 
         CheckBox ChoiceBox(string key, bool def)
@@ -443,12 +540,12 @@ namespace TuneKit
                 (Tweaks.ScoresKnown ? Loc.T(" Рекомендации учитывают «Тест по ядрам»: важным устройствам — самые быстрые ядра.") : Loc.T(" Сделайте «Тест по ядрам» (вкладка «2. Тесты») — тогда TuneKit подберёт для видеокарты и мыши самые быстрые ядра.")), btnRec);
             int nc = Math.Min(64, info.Threads);   // закрепление прерываний — только в группе процессоров 0
             var legend = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
-            legend.Children.Add(new TextBlock { Text = Loc.T("Под каждым устройством — все потоки процессора:"), Foreground = B("#8B93A1"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 4) });
+            legend.Children.Add(new TextBlock { Text = Loc.T("Под каждым устройством — все потоки процессора:"), Foreground = B("#8394A2"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 4) });
             foreach (var lg in new[] { new[] { "best", Loc.T("★ рекомендуем") }, new[] { "good", Loc.T("можно") }, new[] { "worse", Loc.T("можно, но хуже") }, new[] { "bad", Loc.T("нельзя") } })
             {
                 var ch = Chip(lg[1], lg[0], false); ch.Cursor = null; ch.Margin = new Thickness(0, 0, 8, 4); legend.Children.Add(ch);
             }
-            legend.Children.Add(new TextBlock { Text = Loc.T("Нажмите на номер, чтобы выбрать."), Foreground = B("#8B93A1"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 4) });
+            legend.Children.Add(new TextBlock { Text = Loc.T("Нажмите на номер, чтобы выбрать."), Foreground = B("#8394A2"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 4) });
             CardBody(card).Children.Add(legend);
             first = true;
             var irqRows = new List<TweakRow>();
@@ -474,7 +571,7 @@ namespace TuneKit
                 var rowGrid = Row(cb, title, detail, right, first);
                 var tx = rowGrid.Children.OfType<StackPanel>().First(x => Grid.GetColumn(x) == 1);
                 var chips = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-                var allowed = new TextBlock { FontSize = 12, Foreground = B("#8B93A1"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
+                var allowed = new TextBlock { FontSize = 12, Foreground = B("#8394A2"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
                 tx.Children.Add(chips); tx.Children.Add(allowed);
                 CardBody(card).Children.Add(rowGrid);
                 var row = new TweakRow { Tweak = t, Check = cb, Combo = combo, Hint = hint, Chips = chips, Allowed = allowed };
@@ -548,7 +645,7 @@ namespace TuneKit
             return new Border
             {
                 Background = B(bg), CornerRadius = new CornerRadius(6), MinWidth = 28, Padding = new Thickness(6, 3, 6, 4), Margin = new Thickness(0, 0, 4, 4),
-                BorderBrush = B(selected ? "#E6E8EC" : kind == "best" ? "#4ADE80" : bg), BorderThickness = new Thickness(selected ? 2 : 1), Cursor = Cursors.Hand,
+                BorderBrush = B(selected ? "#E7EDF3" : kind == "best" ? "#4ADE80" : bg), BorderThickness = new Thickness(selected ? 2 : 1), Cursor = Cursors.Hand,
                 Child = new TextBlock { Text = text, FontSize = 12, FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal, Foreground = B(fg), HorizontalAlignment = HorizontalAlignment.Center }
             };
         }
@@ -616,7 +713,7 @@ namespace TuneKit
                     }
                     else right = null;
                     cb.Click += (s, e) => { settings.Choices[(string)cb.Tag] = cb.IsChecked == true; settings.Save(); UpdateOptCount(); };
-                    CardBody(card).Children.Add(Row(cb, t.Title, t.Detail, right, first));
+                    CardBody(card).Children.Add(Row(cb, t.Title, t.Detail, right, first, t.CheckWarn, t.Done));
                     optRows.Add(new OptRow { Item = t, Check = cb });
                     first = false;
                 }
@@ -653,10 +750,10 @@ namespace TuneKit
                     cur = new Grid { Margin = new Thickness(0, first ? 0 : 0, 0, 0) };
                     cur.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(128) });
                     cur.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                    var line = new Border { BorderBrush = B("#232833"), BorderThickness = new Thickness(0, first ? 0 : 1, 0, 0) };
+                    var line = new Border { BorderBrush = B("#18212B"), BorderThickness = new Thickness(0, first ? 0 : 1, 0, 0) };
                     Grid.SetColumnSpan(line, 2); cur.Children.Add(line);
                     string nice = label.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(label, "^[A-Z]{2,4}$") ? label.Substring(0, 1).ToUpperInvariant() + label.Substring(1).ToLowerInvariant() : label;   // GPU/CPU оставляем заглавными
-                    cur.Children.Add(new TextBlock { Text = nice, Foreground = B("#8B93A1"), FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 9, 10, 9) });
+                    cur.Children.Add(new TextBlock { Text = nice, Foreground = B("#8394A2"), FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 9, 10, 9) });
                     vals = new StackPanel { Margin = new Thickness(0, 8, 0, 8) };
                     Grid.SetColumn(vals, 1); cur.Children.Add(vals);
                     CardBody(card).Children.Add(cur);
@@ -664,15 +761,16 @@ namespace TuneKit
                 }
                 if (val.Length == 0) continue;
                 bool sub = vals.Children.Count > 0;
-                vals.Children.Add(new TextBlock { Text = val, TextWrapping = TextWrapping.Wrap, FontSize = sub ? 12.5 : 13.5, Foreground = B(sub ? "#AEB5C0" : "#E6E8EC"), Margin = new Thickness(0, sub ? 2 : 0, 0, 0) });
+                vals.Children.Add(new TextBlock { Text = val, TextWrapping = TextWrapping.Wrap, FontSize = sub ? 12.5 : 13.5, Foreground = B(sub ? "#A6B3BE" : "#E7EDF3"), Margin = new Thickness(0, sub ? 2 : 0, 0, 0) });
             }
             PanelInfo.Children.Add(card);
-            int bad = recs.Count(r => r.Level == "bad" || r.Level == "warn");
+            var tr = traces ?? new List<TraceItem>();
+            int bad = recs.Count(r => r.Level == "bad" || r.Level == "warn") + tr.Count(t => !t.Ok);
             var rc = Card(Loc.T("Что исправить"), bad == 0 ? Loc.T("Серьёзных проблем не найдено.") : Loc.T("Найдено пунктов, которые стоит исправить: ") + bad + ".");
             first = true;
             foreach (var r in recs)
             {
-                string color = r.Level == "bad" ? "#F87171" : r.Level == "warn" ? "#FBBF24" : r.Level == "ok" ? "#4ADE80" : "#60A5FA";
+                string color = r.Level == "bad" ? "#F87171" : r.Level == "warn" ? "#FBBF24" : r.Level == "ok" ? "#4ADE80" : "#5EEAD4";
                 var dot = new System.Windows.Shapes.Ellipse { Width = 9, Height = 9, Fill = B(color), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(2, 6, 0, 0) };
                 var g = Row(null, r.Title, r.Detail, null, first);
                 Grid.SetColumn(dot, 0); g.Children.Add(dot);
@@ -680,8 +778,52 @@ namespace TuneKit
                 CardBody(rc).Children.Add(g);
                 first = false;
             }
+            // следы Windows для проверки на читы: каждая проблема — с кнопкой «Исправить»
+            foreach (var t in tr.Where(x => !x.Ok))
+            {
+                var tt = t;
+                UIElement right = null;
+                if (!t.Manual && t.Fix != null)
+                {
+                    var bt = new Button { Content = Loc.T("Исправить"), Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, IsEnabled = isAdmin };
+                    bt.ToolTip = isAdmin ? Loc.T("Вернуть стандартные значения Windows. Резервная копия сохраняется, откат — кнопкой «Откатить последнее применение».") : Loc.T("Нужны права администратора: перезапустите TuneKit от имени администратора.");
+                    bt.Click += (s2, e2) => FixTrace(tt);
+                    right = bt;
+                }
+                var dot = new System.Windows.Shapes.Ellipse { Width = 9, Height = 9, Fill = B("#FBBF24"), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(2, 15, 0, 0) };
+                var g = Row(null, t.Title + " — " + Loc.T("может помешать проверке на читы"), t.Detail + "\n" + Loc.T("Найдено: ") + t.Problem, right, first);
+                Grid.SetColumn(dot, 0); g.Children.Add(dot);
+                CardBody(rc).Children.Add(g);
+                first = false;
+            }
+            if (tr.Count > 0 && tr.All(x => x.Ok))
+            {
+                var dot = new System.Windows.Shapes.Ellipse { Width = 9, Height = 9, Fill = B("#4ADE80"), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(2, 15, 0, 0) };
+                var g = Row(null, Loc.T("Следы Windows для проверки на читы — в порядке"), Loc.T("Prefetch, недавние файлы, учёт запуска программ, отчёты об ошибках и журналы работают как обычно (это смотрят на проверках в GTA 5 RP)."), null, first);
+                Grid.SetColumn(dot, 0); g.Children.Add(dot);
+                CardBody(rc).Children.Add(g);
+            }
             PanelRec.Children.Add(rc);
         }
+        async void FixTrace(TraceItem t)
+        {
+            if (!Ask(Loc.T("Вернуть стандартные настройки Windows для пункта «") + t.Title + Loc.T("»?\nНайдено: ") + t.Problem + Loc.T("\n\nРезервная копия сохранится — откатить можно кнопкой «Откатить последнее применение».")))
+                return;
+            Cursor = Cursors.Wait;
+            try
+            {
+                var c = new ChangeSet();
+                await Task.Run(() => t.Fix(c));
+                if (c.Backup.Count > 0) c.Save();
+                traces = await Task.Run(() => TraceCheck.Run());
+                var now = traces.FirstOrDefault(x => x.Title == t.Title);
+                SetStatus(now == null || now.Ok ? Loc.T("Исправлено: ") + t.Title + Loc.T(". Некоторые изменения заработают после перезагрузки.") : Loc.T("Исправлено не всё: ") + now.Problem);
+                if (info != null) BuildInfoPanel(TxtInfo.Text, Recommendations.For(info));
+            }
+            catch (Exception ex) { SetStatus(Loc.T("Ошибка: ") + ex.Message); }
+            finally { Cursor = null; }
+        }
+
         // ================================================================ 6. BIOS — карточки по шагам
         void BuildBiosPanel(string text)
         {
@@ -709,27 +851,27 @@ namespace TuneKit
                 {
                     string t = raw.TrimEnd();
                     if (t.Trim().Length == 0) continue;
-                    if (done) { body.Children.Add(new TextBlock { Text = t.Trim().TrimStart('✔').Trim(), Foreground = B("#8B93A1"), FontSize = 12.5, Margin = new Thickness(0, 0, 0, 6), TextWrapping = TextWrapping.Wrap }); continue; }
+                    if (done) { body.Children.Add(new TextBlock { Text = t.Trim().TrimStart('✔').Trim(), Foreground = B("#8394A2"), FontSize = 12.5, Margin = new Thickness(0, 0, 0, 6), TextWrapping = TextWrapping.Wrap }); continue; }
                     if (t.StartsWith(Loc.T("Путь:")))
                     {
                         body.Children.Add(new Border
                         {
                             Background = B("#14213A"), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 2, 0, 8),
-                            Child = new TextBlock { Text = "📍 " + t.Substring(Loc.T("Путь:").Length).Trim(), Foreground = B("#93C5FD"), FontSize = 12.5, TextWrapping = TextWrapping.Wrap }
+                            Child = new TextBlock { Text = "📍 " + t.Substring(Loc.T("Путь:").Length).Trim(), Foreground = B("#99F6E4"), FontSize = 12.5, TextWrapping = TextWrapping.Wrap }
                         });
                     }
                     else if (t.StartsWith("  ") && t.Contains("="))
                     {
                         body.Children.Add(new Border
                         {
-                            Background = B("#13151A"), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 0, 4),
-                            Child = new TextBlock { Text = t.Trim(), FontFamily = new FontFamily("Consolas"), FontSize = 13, Foreground = B("#E6E8EC"), TextWrapping = TextWrapping.Wrap }
+                            Background = B("#0A0E13"), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 0, 4),
+                            Child = new TextBlock { Text = t.Trim(), FontFamily = new FontFamily("Consolas"), FontSize = 13, Foreground = B("#E7EDF3"), TextWrapping = TextWrapping.Wrap }
                         });
                     }
                     else
                     {
                         bool indent = t.StartsWith("  ");
-                        body.Children.Add(new TextBlock { Text = t.Trim(), TextWrapping = TextWrapping.Wrap, FontSize = 13, LineHeight = 19, Foreground = B(indent ? "#AEB5C0" : "#D5D9E0"), Margin = new Thickness(indent ? 14 : 0, 0, 0, 6) });
+                        body.Children.Add(new TextBlock { Text = t.Trim(), TextWrapping = TextWrapping.Wrap, FontSize = 13, LineHeight = 19, Foreground = B(indent ? "#A6B3BE" : "#D2DBE3"), Margin = new Thickness(indent ? 14 : 0, 0, 0, 6) });
                     }
                 }
                 PanelBios.Children.Add(card);
@@ -747,6 +889,7 @@ namespace TuneKit
             string q = Loc.T("Будет выполнено пунктов: ") + sel.Count + "\n" + groups + "\n\n"
                 + (irr.Count > 0 ? Loc.T("Без возможности отката (очистка/удаление): ") + irr.Count + ".\n" : "")
                 + (job.Count > 0 ? Loc.T("В фоне: ") + job.Count + Loc.T(" (SFC/DISM/очистка могут идти 20–60 минут).\n") : "")
+                + (sel.Any(t => t.CheckWarn != null) ? Loc.T("\n⚠ Отмечены пункты, которые могут помешать проверке ПК на читы на GTA 5 RP-серверах (Majestic и др.): ") + sel.Count(t => t.CheckWarn != null) + Loc.T(". Перед проверкой их лучше не применять.\n") : "")
                 + Loc.T("\nПеред этим создаётся точка восстановления и резервная копия настроек. Продолжить?");
             if (!Ask(q, Loc.T("TuneKit — оптимизация"))) return;
             Cursor = Cursors.Wait; SetStatus(Loc.T("Оптимизация: точка восстановления…"));
@@ -990,19 +1133,19 @@ namespace TuneKit
 
         Gauge NewGauge(string title, string unit, double max, string color)
         {
-            var card = new Border { Background = B("#181B21"), BorderBrush = B("#262B35"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Margin = new Thickness(5), Padding = new Thickness(6, 8, 6, 8) };
+            var card = new Border { Background = B("#10161D"), BorderBrush = B("#1C2633"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Margin = new Thickness(5), Padding = new Thickness(6, 8, 6, 8) };
             var sp = new StackPanel();
             var grid = new Grid { Width = 140, Height = 118, HorizontalAlignment = HorizontalAlignment.Center };
-            grid.Children.Add(new Path { Data = Arc(1), Stroke = B("#2A2F3A"), StrokeThickness = 11, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
+            grid.Children.Add(new Path { Data = Arc(1), Stroke = B("#1A232E"), StrokeThickness = 11, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
             var fg = new Path { Stroke = B(color), StrokeThickness = 11, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
                 Effect = new DropShadowEffect { Color = (Color)ColorConverter.ConvertFromString(color), BlurRadius = 14, ShadowDepth = 0, Opacity = 0.55 } };
             grid.Children.Add(fg);
             var vs = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) };
             var val = new TextBlock { Text = "—", FontSize = 26, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
             vs.Children.Add(val);
-            vs.Children.Add(new TextBlock { Text = unit, FontSize = 12, Foreground = B("#9AA3AF"), HorizontalAlignment = HorizontalAlignment.Center });
+            vs.Children.Add(new TextBlock { Text = unit, FontSize = 12, Foreground = B("#8FA0AE"), HorizontalAlignment = HorizontalAlignment.Center });
             grid.Children.Add(vs);
-            var sub = new TextBlock { Text = " ", Foreground = B("#9AA3AF"), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
+            var sub = new TextBlock { Text = " ", Foreground = B("#8FA0AE"), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
             sp.Children.Add(new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, Child = grid });
             sp.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, -6, 0, 0) });
             sp.Children.Add(sub);
@@ -1014,10 +1157,20 @@ namespace TuneKit
         void SetGauge(Gauge G, double v, string text, string sub)
         {
             G.Sub.Text = string.IsNullOrEmpty(sub) ? " " : sub;
-            if (double.IsNaN(v)) { G.Value.Text = "—"; G.Arc.Data = null; G.Last = -1; return; }
-            G.Value.Text = text;
-            double f = v / G.Max;
-            if (Math.Abs(f - G.Last) > 0.003) { G.Arc.Data = Arc(f); G.Last = f; }
+            if (double.IsNaN(v)) { G.Off = true; G.Value.Text = "—"; G.Arc.Data = null; G.Last = -1; return; }
+            double f = Math.Max(0, Math.Min(1, v / G.Max));
+            if (Anim.On)
+            {
+                if (G.Off || G.Last < 0) { G.ShownF = 0; G.ShownV = 0; }   // первое значение — стрелка «разгоняется» от нуля
+                G.Off = false; G.TargetF = f; G.TargetV = v; G.Final = text; G.ArcOf = Arc;
+                G.Fmt = text.Contains(Ru.NumberFormat.NumberDecimalSeparator) ? "0.0" : "0";
+                G.Last = f; Anim.Track(G);
+            }
+            else
+            {
+                G.Value.Text = text;
+                if (Math.Abs(f - G.Last) > 0.003) { G.Arc.Data = Arc(f); G.Last = f; }
+            }
             string c = G.Color;
             if (G.Hot > 0 && v >= G.Hot) c = "#EF4444"; else if (G.Warn > 0 && v >= G.Warn) c = "#F59E0B";
             G.Arc.Stroke = B(c);
@@ -1029,8 +1182,8 @@ namespace TuneKit
             var C = new Chart { Canvas = canvas, Min = min, Max = max };
             for (int k = 0; k <= 4; k++)
             {
-                var l = new Line { Stroke = B("#2A2F3A"), StrokeThickness = 1, StrokeDashArray = new DoubleCollection(new double[] { 3, 4 }) };
-                var t = new TextBlock { FontSize = 10.5, Foreground = B("#6B7280"), Text = ((int)(max - (max - min) * k / 4)).ToString() };
+                var l = new Line { Stroke = B("#1A232E"), StrokeThickness = 1, StrokeDashArray = new DoubleCollection(new double[] { 3, 4 }) };
+                var t = new TextBlock { FontSize = 10.5, Foreground = B("#5F6E7B"), Text = ((int)(max - (max - min) * k / 4)).ToString() };
                 canvas.Children.Add(l); canvas.Children.Add(t); C.Grid.Add(Tuple.Create(l, t));
             }
             foreach (string c in colors)
@@ -1088,14 +1241,14 @@ namespace TuneKit
                 catch (Exception ex) { lhmState = Loc.T("датчики не запустились: ") + ex.Message; }
             }
             mon.Start();
-            g["CpuLoad"] = NewGauge(Loc.T("Процессор"), "%", 100, "#4F9DFF");
+            g["CpuLoad"] = NewGauge(Loc.T("Процессор"), "%", 100, "#38BDF8");
             g["CpuTemp"] = NewGauge(Loc.T("Темп. процессора"), "°C", 100, "#F59E0B");
             g["CpuPow"] = NewGauge(isAmdCpu ? Loc.T("Мощность ЦП (PPT)") : Loc.T("Мощность ЦП"), Loc.T("Вт"), 100, "#A78BFA");
             g["GpuLoad"] = NewGauge(Loc.T("Видеокарта"), "%", 100, "#34D399");
             g["GpuTemp"] = NewGauge(Loc.T("Темп. видеокарты"), "°C", 100, "#F472B6");
             g["Ram"] = NewGauge(Loc.T("Память"), "%", 100, "#22D3EE");
             g["CpuTemp"].Warn = 80; g["CpuTemp"].Hot = 90; g["GpuTemp"].Warn = 75; g["GpuTemp"].Hot = 85; g["Ram"].Warn = 85; g["Ram"].Hot = 95;
-            chLoad = NewChart(ChartLoad, 0, 100, new[] { "#4F9DFF", "#34D399" });
+            chLoad = NewChart(ChartLoad, 0, 100, new[] { "#38BDF8", "#34D399" });
             chTemp = NewChart(ChartTemp, 20, 100, new[] { "#F59E0B", "#F472B6" });
             int n = mon.Threads;
             int rowsN = Math.Max(1, (int)Math.Ceiling(n / 32.0));
@@ -1105,17 +1258,17 @@ namespace TuneKit
             for (int c = 0; c < n; c++)
             {
                 var sp = new StackPanel { Margin = new Thickness(2, 0, 2, 0) };
-                var pct = new TextBlock { FontSize = 10.5, Foreground = B("#9AA3AF"), HorizontalAlignment = HorizontalAlignment.Center, Text = "0" };
-                var track = new Border { Height = barH, Background = B("#262A33"), CornerRadius = new CornerRadius(4), Margin = new Thickness(0, 2, 0, 2) };
+                var pct = new TextBlock { FontSize = 10.5, Foreground = B("#8FA0AE"), HorizontalAlignment = HorizontalAlignment.Center, Text = "0" };
+                var track = new Border { Height = barH, Background = B("#141C25"), CornerRadius = new CornerRadius(4), Margin = new Thickness(0, 2, 0, 2) };
                 var lg = new LinearGradientBrush { StartPoint = new Point(0, 1), EndPoint = new Point(0, 0) };
-                lg.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#2563EB"), 0));
-                lg.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#60A5FA"), 1));
+                lg.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#14B8A6"), 0));
+                lg.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#5EEAD4"), 1));
                 var fill = new Border { VerticalAlignment = VerticalAlignment.Bottom, CornerRadius = new CornerRadius(4), Height = 0, Background = lg };
                 track.Child = fill;
                 var lbl = new TextBlock { Text = c.ToString(), HorizontalAlignment = HorizontalAlignment.Center, FontSize = 11.5 };
                 var tag = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, FontSize = 10, Foreground = B("#FBBF24"), Text = " " };
                 int co = c < mon.CoreOf.Length ? mon.CoreOf[c] : -1;
-                var core = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, FontSize = 9.5, Foreground = B("#6B7280"),
+                var core = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, FontSize = 9.5, Foreground = B("#5F6E7B"),
                     Text = co >= 0 ? (mon.Hybrid ? (c < mon.EffClass.Length && mon.EffClass[c] == maxEff ? "P" : "E") : Loc.T("яд.")) + co : "" };
                 foreach (UIElement el in new UIElement[] { pct, track, lbl, core, tag }) sp.Children.Add(el);
                 CoreGrid.Children.Add(sp);
@@ -1125,7 +1278,7 @@ namespace TuneKit
             for (int r = 0; r < rows.Length; r++)
             {
                 DetailGrid.RowDefinitions.Add(new RowDefinition());
-                var k = new TextBlock { Text = rows[r], Foreground = B("#9AA3AF"), Margin = new Thickness(0, 2, 14, 2) };
+                var k = new TextBlock { Text = rows[r], Foreground = B("#8FA0AE"), Margin = new Thickness(0, 2, 14, 2) };
                 var v = new TextBlock { Text = "—", Margin = new Thickness(0, 2, 0, 2), FontFamily = new FontFamily("Segoe UI Semibold"), TextWrapping = TextWrapping.Wrap };
                 Grid.SetRow(k, r); Grid.SetRow(v, r); Grid.SetColumn(v, 1);
                 DetailGrid.Children.Add(k); DetailGrid.Children.Add(v); det[rows[r]] = v;
@@ -1204,7 +1357,7 @@ namespace TuneKit
             SetGauge(g["GpuTemp"], m.GpuTemp, N(m.GpuTemp), !double.IsNaN(m.GpuPower) ? N(m.GpuPower) + Loc.T(" Вт") : !m.HasNvml && !m.GpuFromLhm ? noSens : " ");
             SetGauge(g["Ram"], m.RamLoad, N(m.RamLoad), N(m.RamUsedGB, "0.0") + " / " + N(m.RamTotalGB, "0.0") + Loc.T(" ГБ"));
             var cl = m.CoreLoad;
-            for (int c = 0; c < Math.Min(cl.Length, coreBars.Count); c++) { coreBars[c].Fill.Height = Math.Round(barH * cl[c] / 100); coreBars[c].Pct.Text = ((int)cl[c]).ToString(); }
+            for (int c = 0; c < Math.Min(cl.Length, coreBars.Count); c++) { Anim.Height(coreBars[c].Fill, Math.Round(barH * cl[c] / 100), 450); coreBars[c].Pct.Text = ((int)cl[c]).ToString(); }
             string hw = m.HasCpuSensors ? null : noSens;
             det[Loc.T("ЦП частота")].Text = N(m.CpuMHz) + Loc.T(" МГц (оценка Windows)");
             det[Loc.T("ЦП лимиты PBO")].Text = !isAmdCpu ? Loc.T("есть только у AMD Ryzen") : hw ?? (double.IsNaN(m.PptPct)
@@ -1282,14 +1435,14 @@ namespace TuneKit
             TxtZenHead.Text = string.Join("  ·  ", head) + (prev != null ? (chg.Count > 0 ? Loc.T("\nИзменилось с прошлого чтения (") + prev.Time + "): " + string.Join(", ", chg) : Loc.T("\nС прошлого чтения (") + prev.Time + Loc.T(") тайминги не менялись.")) : "");
             foreach (var grp in Tools.ZenGroups)
             {
-                var card = new Border { Background = B("#181B21"), BorderBrush = B("#2A2F3A"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 8, 8), Width = 196 };
+                var card = new Border { Background = B("#10161D"), BorderBrush = B("#1A232E"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 8, 8), Width = 196 };
                 var sp = new StackPanel();
-                sp.Children.Add(new TextBlock { Text = grp[0], Foreground = B("#9AA3AF"), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
+                sp.Children.Add(new TextBlock { Text = grp[0], Foreground = B("#8FA0AE"), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
                 foreach (string k in grp.Skip(1))
                 {
                     string v = S.Get(k); if (v == null) continue;
                     var row = new DockPanel();
-                    var kt = new TextBlock { Text = k, Foreground = B("#AEB5C0") };
+                    var kt = new TextBlock { Text = k, Foreground = B("#A6B3BE") };
                     var vt = new TextBlock { Text = v, HorizontalAlignment = HorizontalAlignment.Right, FontWeight = FontWeights.SemiBold };
                     if (diff.ContainsKey(k)) { vt.Foreground = B("#FBBF24"); vt.ToolTip = Loc.T("было: ") + diff[k]; vt.Text = v + " ●"; }
                     row.Children.Add(kt); row.Children.Add(vt); sp.Children.Add(row);
@@ -1413,7 +1566,7 @@ namespace TuneKit
                 tm5Watch = new Tm5Watch(); tm5Watch.Start(tm5.Process.Id);
                 BtnTm5Start.IsEnabled = false; BtnTm5Stop.IsEnabled = true;
                 TxtTm5State.Text = Loc.T("TestMem5 запущен. Не пользуйтесь компьютером во время теста.");
-                TxtTm5Log.Clear(); TmErrors.Foreground = B("#E6E8EC");
+                TxtTm5Log.Clear(); TmErrors.Foreground = B("#E7EDF3");
                 SetStatus("TestMem5: " + cfg);
             }
             catch (Exception ex) { Say(ex.Message, "TuneKit — TestMem5"); }
@@ -1576,13 +1729,13 @@ namespace TuneKit
             var st = Measures.Load();
             TxtMeasName.Text = st.Count == 0 ? Measures.Presets[0] : Loc.T("Этап ") + (st.Count + 1);
             TxtMeasStagesHead.Visibility = st.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            if (st.Count == 0) { PanelMeasCharts.Children.Add(TB(Loc.T("Замеров пока нет. Сделайте первый — «Исходное состояние» — до любых изменений."), "#9AA3AF")); return; }
+            if (st.Count == 0) { PanelMeasCharts.Children.Add(TB(Loc.T("Замеров пока нет. Сделайте первый — «Исходное состояние» — до любых изменений."), "#8FA0AE")); return; }
             var colors = Measures.Colors;
             for (int k = 0; k < st.Count; k++)
             {
                 var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 16, 4) };
                 sp.Children.Add(new Rectangle { Width = 12, Height = 12, RadiusX = 3, RadiusY = 3, Fill = B(colors[k % colors.Length]), Margin = new Thickness(0, 0, 6, 0) });
-                sp.Children.Add(TB((k + 1) + ". " + st[k].Name, "#C9CED6", 12.5));
+                sp.Children.Add(TB((k + 1) + ". " + st[k].Name, "#C3CDD6", 12.5));
                 PanelMeasLegend.Children.Add(sp);
             }
             var all = st.Select(s => s.All()).ToList();
@@ -1593,11 +1746,11 @@ namespace TuneKit
                 var vals = all.Select(ms => ms.FirstOrDefault(x => x.Key == proto.Key)).ToList();
                 double max = vals.Where(v => v != null).Select(v => v.Value).DefaultIfEmpty(0).Max();
                 if (max <= 0) continue;
-                var card = new Border { Background = B("#181B21"), BorderBrush = B("#262B35"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 0, 10, 10), Width = 548 };
+                var card = new Border { Background = B("#10161D"), BorderBrush = B("#1C2633"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 0, 10, 10), Width = 548 };
                 var sp = new StackPanel();
                 var hd = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-                var h2 = TB(proto.Neutral ? Loc.T("для сведения") : proto.HigherBetter ? Loc.T("↑ больше — лучше") : Loc.T("↓ меньше — лучше"), "#6B7280", 11.5); DockPanel.SetDock(h2, Dock.Right); hd.Children.Add(h2);
-                hd.Children.Add(TB(proto.Group + " · " + proto.Title, "#E6E8EC", 13.5, FontWeights.SemiBold));
+                var h2 = TB(proto.Neutral ? Loc.T("для сведения") : proto.HigherBetter ? Loc.T("↑ больше — лучше") : Loc.T("↓ меньше — лучше"), "#5F6E7B", 11.5); DockPanel.SetDock(h2, Dock.Right); hd.Children.Add(h2);
+                hd.Children.Add(TB(proto.Group + " · " + proto.Title, "#E7EDF3", 13.5, FontWeights.SemiBold));
                 sp.Children.Add(hd);
                 Metric first = null, prev = null;
                 for (int k = 0; k < st.Count; k++)
@@ -1606,10 +1759,10 @@ namespace TuneKit
                     var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
                     foreach (double w in new double[] { 26, 230, 112 }) row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
                     row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                    row.Children.Add(TB((k + 1) + ".", "#9AA3AF", 12));
-                    var track = new Border { Height = 14, CornerRadius = new CornerRadius(4), Background = B("#262A33"), VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(track, 1);
-                    var txt = TB("", "#E6E8EC", 12.5, FontWeights.SemiBold); txt.Margin = new Thickness(8, 0, 0, 0); Grid.SetColumn(txt, 2);
-                    var dl = TB("", "#9AA3AF", 12); dl.Margin = new Thickness(4, 0, 0, 0); Grid.SetColumn(dl, 3);
+                    row.Children.Add(TB((k + 1) + ".", "#8FA0AE", 12));
+                    var track = new Border { Height = 14, CornerRadius = new CornerRadius(4), Background = B("#141C25"), VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(track, 1);
+                    var txt = TB("", "#E7EDF3", 12.5, FontWeights.SemiBold); txt.Margin = new Thickness(8, 0, 0, 0); Grid.SetColumn(txt, 2);
+                    var dl = TB("", "#8FA0AE", 12); dl.Margin = new Thickness(4, 0, 0, 0); Grid.SetColumn(dl, 3);
                     if (v != null)
                     {
                         track.Child = new Border { Height = 14, CornerRadius = new CornerRadius(4), HorizontalAlignment = HorizontalAlignment.Left, Background = B(colors[k % colors.Length]), Width = Math.Max(3, 230 * v.Value / max) };
@@ -1622,7 +1775,7 @@ namespace TuneKit
                             if (c != null)
                             {
                                 dl.Text = (c.Verdict == "same" ? "≈ " : "") + Measures.Pct(c.Pct);
-                                dl.Foreground = B(c.Verdict == "better" ? "#4ADE80" : c.Verdict == "worse" ? "#F87171" : "#9AA3AF");
+                                dl.Foreground = B(c.Verdict == "better" ? "#4ADE80" : c.Verdict == "worse" ? "#F87171" : "#8FA0AE");
                                 tip += Loc.T("\nК замеру 1: ") + Measures.Pct(c.Pct) + Loc.T(" (погрешность ±") + c.Noise.ToString("0.0", Ru) + " %)";
                                 if (prev != null) { var c2 = Measures.Compare(prev, v); if (c2 != null) tip += Loc.T("\nК прошлому замеру: ") + Measures.Pct(c2.Pct) + (c2.Verdict == "same" ? Loc.T(" — в пределах погрешности") : ""); }
                                 if (c.Verdict == "same") tip += Loc.T("\n≈ разница меньше погрешности — изменения нет");
@@ -1630,7 +1783,7 @@ namespace TuneKit
                         }
                         row.ToolTip = tip; prev = v;
                     }
-                    else { txt.Text = Loc.T("нет данных"); txt.Foreground = B("#6B7280"); }
+                    else { txt.Text = Loc.T("нет данных"); txt.Foreground = B("#5F6E7B"); }
                     row.Children.Add(track); row.Children.Add(txt); row.Children.Add(dl);
                     sp.Children.Add(row);
                 }
@@ -1640,22 +1793,22 @@ namespace TuneKit
             for (int k = st.Count - 1; k >= 0; k--)
             {
                 var s = st[k]; var p = k > 0 ? st[k - 1] : null;
-                var card = new Border { Background = B("#181B21"), BorderBrush = B(colors[k % colors.Length]), BorderThickness = new Thickness(3, 1, 1, 1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 0, 0, 8) };
+                var card = new Border { Background = B("#10161D"), BorderBrush = B(colors[k % colors.Length]), BorderThickness = new Thickness(3, 1, 1, 1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 0, 0, 8) };
                 var sp = new StackPanel();
                 var hd = new DockPanel();
                 var del = new Button { Content = Loc.T("Удалить"), Tag = s.Id, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(8, 0, 0, 0) };
                 del.Click += (o, e) => RemoveMeasure((string)((Button)o).Tag);
                 DockPanel.SetDock(del, Dock.Right); hd.Children.Add(del);
-                hd.Children.Add(TB((k + 1) + ". " + s.Name + "   ·   " + s.Time, "#E6E8EC", 14, FontWeights.SemiBold));
+                hd.Children.Add(TB((k + 1) + ". " + s.Name + "   ·   " + s.Time, "#E7EDF3", 14, FontWeights.SemiBold));
                 sp.Children.Add(hd);
                 Action<string, string, double> add = (text, color, size) => { var t = TB(text, color, size); t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(0, 4, 0, 0); sp.Children.Add(t); };
-                if (!string.IsNullOrEmpty(s.Note)) add(Loc.T("Заметка: ") + s.Note, "#C9CED6", 12.5);
+                if (!string.IsNullOrEmpty(s.Note)) add(Loc.T("Заметка: ") + s.Note, "#C3CDD6", 12.5);
                 if (!string.IsNullOrEmpty(s.Hogs)) add(Loc.T("⚠ При замере в фоне работали: ") + s.Hogs + Loc.T(" — результаты этого этапа менее точные."), "#FBBF24", 12.5);
                 if (p != null)
                 {
                     var chg = Measures.CompareState(p.State, s.State);
                     add(chg.Count > 0 ? Loc.T("Что изменилось с замера ") + k + ":\n" + string.Join("\n", chg.Select(x => "  • " + x))
-                        : Loc.T("Настройки, которые видит TuneKit, с замера ") + k + Loc.T(" не менялись (изменения в BIOS — PBO, Curve Optimizer — Windows не видит; запишите их в заметку)."), "#C9CED6", 12.5);
+                        : Loc.T("Настройки, которые видит TuneKit, с замера ") + k + Loc.T(" не менялись (изменения в BIOS — PBO, Curve Optimizer — Windows не видит; запишите их в заметку)."), "#C3CDD6", 12.5);
                     var good = new List<string>(); var bad = new List<string>();
                     var pm = p.All();
                     foreach (var m in s.All())
@@ -1665,10 +1818,10 @@ namespace TuneKit
                     }
                     var parts = new List<string>(); if (good.Count > 0) parts.Add(Loc.T("лучше: ") + string.Join(", ", good)); if (bad.Count > 0) parts.Add(Loc.T("хуже: ") + string.Join(", ", bad));
                     add(Loc.T("Итог к замеру ") + k + ": " + (parts.Count > 0 ? string.Join("   ·   ", parts) : Loc.T("остальное — в пределах погрешности, заметной разницы нет")),
-                        bad.Count > 0 && good.Count == 0 ? "#F87171" : good.Count > 0 ? "#4ADE80" : "#9AA3AF", 12.5);
+                        bad.Count > 0 && good.Count == 0 ? "#F87171" : good.Count > 0 ? "#4ADE80" : "#8FA0AE", 12.5);
                 }
-                else add(Loc.T("Базовый замер — с ним сравниваются все следующие."), "#9AA3AF", 12.5);
-                if (s.Game == null) add(Loc.T("Игра не записана: «Датчики» → «Записать игровую сессию» (одна и та же сцена каждый раз) — FPS добавится к последнему замеру."), "#6B7280", 12);
+                else add(Loc.T("Базовый замер — с ним сравниваются все следующие."), "#8FA0AE", 12.5);
+                if (s.Game == null) add(Loc.T("Игра не записана: «Датчики» → «Записать игровую сессию» (одна и та же сцена каждый раз) — FPS добавится к последнему замеру."), "#5F6E7B", 12);
                 card.Child = sp;
                 PanelMeasStages.Children.Add(card);
             }

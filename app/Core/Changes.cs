@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -122,6 +122,30 @@ namespace TuneKit
             return true;
         }
 
+        /// <summary>Включить задачу планировщика (обратное к DisableTask; откат снова выключит).</summary>
+        public bool EnableTask(string folder, string name)
+        {
+            bool? en = Tasks.IsEnabled(folder, name);
+            if (en != false) return false;
+            if (DryRun) { Diff.Add(Loc.T("задача ") + name); return true; }
+            Tasks.SetEnabled(folder, name, true);
+            Backup.Add(new BackupItem { Type = "taskon", Path = folder, Name = name });
+            return true;
+        }
+
+        /// <summary>Вернуть службе рабочий тип запуска и запустить её (для служб, которые нельзя отключать).</summary>
+        public bool RestoreService(string name, int start)
+        {
+            string p = @"HKLM\SYSTEM\CurrentControlSet\Services\" + name;
+            if (!Util.RegExists(p)) return false;
+            int? cur = Util.RegInt(p, "Start");
+            if (cur != 4) return false;
+            if (DryRun) { Diff.Add(Loc.T("служба ") + name); return true; }
+            SetReg(p, "Start", start);
+            try { using (var sc = new ServiceController(name)) if (sc.Status == ServiceControllerStatus.Stopped && start <= 2) sc.Start(); } catch { }
+            return true;
+        }
+
         public void SetPowerPlan(string current, string target)
         {
             if (DryRun) { if (current != target) Diff.Add(Loc.T("план питания")); return; }
@@ -138,10 +162,35 @@ namespace TuneKit
             return f;
         }
 
+        static FileInfo[] BackupFiles()
+        {
+            try { return new DirectoryInfo(Util.DataDir).GetFiles("backup-*.json").OrderByDescending(x => x.Name).ToArray(); }
+            catch { return new FileInfo[0]; }
+        }
+
+        /// <summary>Сколько резервных копий ещё не откачено.</summary>
+        public static int BackupCount() { return BackupFiles().Length; }
+
         public static string UndoLast()
         {
-            var f = new DirectoryInfo(Util.DataDir).GetFiles("backup-*.json").OrderByDescending(x => x.Name).FirstOrDefault();
+            var f = BackupFiles().FirstOrDefault();
             if (f == null) return Loc.T("Резервных копий нет — откатывать нечего.");
+            int n = UndoFile(f);
+            return Loc.T("Откат выполнен: возвращено значений — ") + n + Loc.T(" (копия ") + f.Name + Loc.T("). Перезагрузите ПК.");
+        }
+
+        /// <summary>Откатить ВСЕ изменения TuneKit: копии от новой к старой, поэтому в конце остаются самые первые (исходные) значения.</summary>
+        public static string UndoAll()
+        {
+            var files = BackupFiles();
+            if (files.Length == 0) return Loc.T("Резервных копий нет — откатывать нечего.");
+            int n = 0;
+            foreach (var f in files) n += UndoFile(f);
+            return Loc.F("Откачены все изменения TuneKit: копий — {0}, возвращено значений — {1}. Перезагрузите ПК.", files.Length, n);
+        }
+
+        static int UndoFile(FileInfo f)
+        {
             string json = File.ReadAllText(f.FullName).TrimStart('\uFEFF');
             var items = new JavaScriptSerializer().Deserialize<List<Dictionary<string, object>>>(json.TrimStart().StartsWith("{") ? "[" + json + "]" : json);
             items.Reverse();
@@ -156,6 +205,7 @@ namespace TuneKit
                     {
                         case "power": Util.Run(Util.Sys32("powercfg.exe"), "/setactive " + g("Guid"), 10000); break;
                         case "task": Tasks.SetEnabled(g("Path"), g("Name"), true); break;
+                        case "taskon": Tasks.SetEnabled(g("Path"), g("Name"), false); break;
                         case "hibernate": if (g("Was") == "True") Util.Run(Util.Sys32("powercfg.exe"), "/hibernate on", 20000); break;
                         case "lastaccess": Util.Run(Util.Sys32("fsutil.exe"), "behavior set disablelastaccess " + g("Value"), 10000); break;
                         default:
@@ -178,8 +228,8 @@ namespace TuneKit
                 }
                 catch { }
             }
-            File.Move(f.FullName, System.IO.Path.Combine(f.DirectoryName, f.Name.Replace("backup-", "undone-")));
-            return Loc.T("Откат выполнен: возвращено значений — ") + n + Loc.T(" (копия ") + f.Name + Loc.T("). Перезагрузите ПК.");
+            try { File.Move(f.FullName, System.IO.Path.Combine(f.DirectoryName, f.Name.Replace("backup-", "undone-"))); } catch { }
+            return n;
         }
 
         public string RestorePoint(string what)

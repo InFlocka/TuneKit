@@ -1,3 +1,22 @@
+<p align="center">
+  <img src="docs/media/banner.svg" alt="TuneKit — measure, tune and prove it: smoother frames on Windows 10/11" width="100%">
+</p>
+
+<p align="center">
+  <a href="../../releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/unp1uggedd/TuneKit?style=flat-square&color=2DD4BF&labelColor=0B0F14"></a>
+  <a href="../../releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/unp1uggedd/TuneKit/total?style=flat-square&color=38BDF8&labelColor=0B0F14"></a>
+  <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-2DD4BF?style=flat-square&labelColor=0B0F14">
+  <img alt="Languages" src="https://img.shields.io/badge/lang-EN%20%C2%B7%20RU%20%C2%B7%20UK%20%C2%B7%20PL%20%C2%B7%20DE-38BDF8?style=flat-square&labelColor=0B0F14">
+</p>
+
+<p align="center">
+  <b><a href="../../releases/latest">Download</a></b> ·
+  <a href="#features">Features</a> ·
+  <a href="#install-and-updates">Install</a> ·
+  <a href="#build-from-source">Build</a> ·
+  <a href="../../issues">Report a bug</a>
+</p>
+
 # TuneKit — free PC optimizer, stability tester and BIOS guide for gaming
 
 **TuneKit** is a free, open-source Windows 10/11 app that helps you get more FPS, smoother frame times and lower input latency in games. It analyzes your PC, shows live sensors, tests CPU and RAM stability (PBO, Curve Optimizer, memory overclocking), tunes Windows for gaming, gives a step-by-step BIOS guide for your motherboard, and measures every change before and after — all in one window.
@@ -8,16 +27,28 @@
 
 **Languages:** English (default), Русский, Українська, Polski, Deutsch — switch in the top-right corner of the window or in Settings.
 
+## See it in action
+
+<p align="center">
+  <img src="docs/media/demo.gif" alt="TuneKit: live sensors and smooth page transitions" width="100%">
+</p>
+
+| Live sensors | Windows settings |
+| --- | --- |
+| <img src="docs/media/sensors.png" alt="Sensors tab: gauges, charts and per-thread load"> | <img src="docs/media/windows-settings.png" alt="Windows Settings tab: gaming settings and interrupt cores"> |
+| **Optimization** | **BIOS guide** |
+| <img src="docs/media/optimization.png" alt="Optimization tab: checklist with rollback"> | <img src="docs/media/bios.png" alt="BIOS tab: step-by-step guide for your board"> |
+
 ## Features
 
 | Tab | What it does |
 | --- | --- |
 | Sensors | CPU and GPU load, clocks, temperatures, power and voltage (Ryzen PBO limits PPT/TDC/EDC), VRAM, RAM, network and disks; per-thread load with pinned interrupts. Sensors are built in — no third-party monitoring apps needed. **Record game session**: sensors plus game frames via PresentMon — average FPS, 1% low, 0.1% low, frame time, stutters, display latency, input latency — and the bottleneck (CPU, GPU, power limit or FPS cap). Keep the game on different CPU cores while recording (all except core 0, one thread per core without SMT, P-cores only, a single CCD / L3 group) and compare which works best |
-| 1. Analysis | Processor, motherboard and BIOS, memory (is XMP/EXPO on), graphics card (Resizable BAR), disks (health, wear, free space), Windows settings, interrupts, WHEA errors and unexpected shutdowns — with clear advice on what to fix |
-| 2. Tests | All-core and per-core CPU stress tests with result checking (catch an unstable PBO / Curve Optimizer and see which core fails), quick RAM test, analysis of recorded game sessions |
+| 1. Analysis | Processor, motherboard and BIOS, memory (is XMP/EXPO on), graphics card (Resizable BAR), disks (health, wear, free space), Windows settings, interrupts, WHEA errors and unexpected shutdowns — with clear advice on what to fix. Also checks the Windows traces that GTA 5 RP server cheat checks look at (Prefetch, recent files, program-run tracking, error reports, logs) and restores them with one click |
+| 2. Tests | All-core and per-core CPU stress tests with result checking (catch an unstable PBO / Curve Optimizer and see which core fails), quick RAM test, analysis of recorded game sessions. **Network test**: ping, jitter and packet loss to the router, the provider and the internet at once — shows whether lag is at home (Wi-Fi), at the provider or further. **Windows repair**: flush DNS, network reset, restart audio, clear shader cache |
 | 3. Memory | Reads RAM timings with ZenTimings (AMD Ryzen), runs TestMem5 with the Extreme @ anta777 config inside TuneKit, keeps a history of tests with the timings they passed on, and gives DDR4/DDR5 timing tips (tRFC, FCLK, voltages) |
 | 4. Windows Settings | Power plan, hardware-accelerated GPU scheduling (HAGS), Game Mode, Xbox Game Bar background recording, MSI mode, CPU cores for GPU / USB / network interrupts (picks the fastest cores using the per-core test) |
-| 5. Optimization | Telemetry, ads and Copilot, services, background tasks, startup apps, network and system tweaks, bloatware removal, disk cleanup, Windows repair (SFC/DISM) — as checkboxes, with a restore point and one-click rollback |
+| 5. Optimization | Telemetry, ads and Copilot, services, background tasks, startup apps, network and system tweaks, bloatware removal, disk cleanup, Windows repair (SFC/DISM) — as checkboxes, with a restore point and one-click rollback. Items that could look like hiding traces on a GTA 5 RP cheat check are marked with a warning and are not selected by default. **Roll back everything** returns all TuneKit changes |
 | 6. BIOS | Step-by-step guide for your board (MSI / ASUS / Gigabyte / ASRock) and CPU: XMP/EXPO, Resizable BAR, PBO limits, Curve Optimizer or Intel power limits, memory timings |
 | 7. Benchmarks | The same ~1.5-minute benchmark before and after each step: what changed and how much it gained; differences within the margin of error are marked “≈” |
 | Settings | Language, version and auto-update, state of the built-in sensors |

@@ -17,6 +17,8 @@ namespace TuneKit
     public class OptItem
     {
         public string Group, Title, Detail, Job, Status;
+        /// <summary>Предупреждение: пункт может помешать проверке ПК на читы на GTA 5 RP-серверах (Majestic и др.).</summary>
+        public string CheckWarn;
         public bool Default, Irreversible, Done;
         public Action<ChangeSet, OptItem> Apply;
         public StartupEntry Data;
@@ -32,18 +34,15 @@ namespace TuneKit
             "CscService", "WpcMonSvc", "TroubleshootingSvc", "wercplsupport", "SEMgrSvc", "PerfHost", "SSDPSRV", "upnphost", "fhsvc", "icssvc",
             "RemoteAccess", "SmsRouter", "TapiSrv", "edgeupdate", "edgeupdatem", "GoogleUpdaterService", "gupdate", "gupdatem",
             "MozillaMaintenance", "AdobeARMservice" };
+        // Задачи «Совместимость приложений» и очередь отчётов об ошибках не трогаем: по ним видно, какие программы
+        // запускались, — их смотрят при проверке ПК на читы (GTA 5 RP). См. TraceCheck.
         static readonly string[] TelemetryTasks = {
-            @"\Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser",
-            @"\Microsoft\Windows\Application Experience\ProgramDataUpdater",
-            @"\Microsoft\Windows\Application Experience\StartupAppTask",
-            @"\Microsoft\Windows\Application Experience\MareBackup",
             @"\Microsoft\Windows\Customer Experience Improvement Program\Consolidator",
             @"\Microsoft\Windows\Customer Experience Improvement Program\UsbCeip",
             @"\Microsoft\Windows\Customer Experience Improvement Program\KernelCeipTask",
             @"\Microsoft\Windows\Autochk\Proxy",
             @"\Microsoft\Windows\Feedback\Siuf\DmClient",
             @"\Microsoft\Windows\Feedback\Siuf\DmClientOnScenarioDownload",
-            @"\Microsoft\Windows\Windows Error Reporting\QueueReporting",
             @"\Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticDataCollector",
             @"\Microsoft\Windows\CloudExperienceHost\CreateObjectTask",
             @"\Microsoft\Windows\Maps\MapsToastTask",
@@ -178,8 +177,9 @@ namespace TuneKit
                 R(@"HKCU\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", 1),
                 R(@"HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "AllowRecallEnablement", 0),
                 R(@"HKLM\SOFTWARE\Policies\Microsoft\Edge", "HubsSidebarEnabled", 0)));
-            add(g1, Loc.T("Журнал действий (Timeline) — выключить"), Loc.T("Windows перестаёт собирать и отправлять историю действий."), true, (c, t) =>
-            { foreach (string v in new[] { "EnableActivityFeed", "PublishUserActivities", "UploadUserActivities" }) c.SetReg(@"HKLM\SOFTWARE\Policies\Microsoft\Windows\System", v, 0); });
+            add(g1, Loc.T("Журнал действий (Timeline) — выключить"), Loc.T("Windows перестаёт собирать и отправлять историю действий."), false, (c, t) =>
+            { foreach (string v in new[] { "EnableActivityFeed", "PublishUserActivities", "UploadUserActivities" }) c.SetReg(@"HKLM\SOFTWARE\Policies\Microsoft\Windows\System", v, 0); })
+                .CheckWarn = Loc.T("проверяющий смотрит, какие программы запускались. Выключенная история действий выглядит как сокрытие следов.");
             add(g1, Loc.T("Оптимизация доставки — только локальная сеть"), Loc.T("Windows не раздаёт обновления через интернет другим компьютерам (не тратит канал во время игры)."), true,
                 (c, t) => c.SetReg(@"HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization", "DODownloadMode", 1));
             add(g1, Loc.T("Скрыть кнопки «Виджеты» и Copilot на панели задач, рекламу OneDrive в Проводнике"), Loc.T("Только внешний вид."), true, (c, t) => RegList(c,
@@ -200,7 +200,7 @@ namespace TuneKit
             var allTasks = Tasks.All();
             int tasksOn = TelemetryTasks.Count(p => allTasks.Any(t => t.Item1 + t.Item2 == p && t.Item3));
             int vendorOn = allTasks.Count(t => Regex.IsMatch(t.Item2, VendorTaskRx) && t.Item3);
-            add(g2, Loc.T("Фоновые задачи телеметрии Windows и NVIDIA/Adobe (") + (tasksOn + vendorOn) + Loc.T(" шт.)"), Loc.T("Сбор данных о совместимости, программа улучшения качества, отчёты об ошибках, телеметрия драйвера NVIDIA. Задачи обновлений, Защитника и обслуживания не трогаются."), tasksOn + vendorOn > 0, (c, t) =>
+            add(g2, Loc.T("Фоновые задачи телеметрии Windows и NVIDIA/Adobe (") + (tasksOn + vendorOn) + Loc.T(" шт.)"), Loc.T("Программа улучшения качества, сбор отзывов, телеметрия драйвера NVIDIA. Задачи обновлений, Защитника и обслуживания не трогаются."), tasksOn + vendorOn > 0, (c, t) =>
             {
                 foreach (string p in TelemetryTasks) { int k = p.LastIndexOf('\\'); try { c.DisableTask(p.Substring(0, k + 1), p.Substring(k + 1)); } catch { } }
                 foreach (var x in allTasks.Where(x => Regex.IsMatch(x.Item2, VendorTaskRx))) { try { c.DisableTask(x.Item1, x.Item2); } catch { } }
@@ -255,18 +255,23 @@ namespace TuneKit
                 RS(@"HKCU\Control Panel\Mouse", "MouseSpeed", "0"), RS(@"HKCU\Control Panel\Mouse", "MouseThreshold1", "0"), RS(@"HKCU\Control Panel\Mouse", "MouseThreshold2", "0")));
 
             string g4 = Loc.T("Очистка диска (удаляет только мусор; выполняется в фоне)");
-            job(g4, Loc.T("Временные файлы (старше 24 часов)"), Loc.T("TEMP пользователей и Windows. Свежие файлы (идущие установки) не трогаются."), true, "TEMP", true);
+            job(g4, Loc.T("Временные файлы (старше 24 часов)"), Loc.T("TEMP пользователей и Windows. Свежие файлы (идущие установки) не трогаются."), false, "TEMP", true)
+                .CheckWarn = Loc.T("в папке %TEMP% остаются следы запущенных программ. Очищенная перед проверкой папка выглядит как сокрытие следов.");
             job(g4, Loc.T("Кэш загрузок Windows Update и оптимизации доставки"), Loc.T("Уже установленные обновления не затрагиваются."), true, "WU", true);
-            job(g4, Loc.T("Отчёты об ошибках, дампы памяти, старые логи CBS/DISM"), "", true, "WER", true);
+            job(g4, Loc.T("Отчёты об ошибках, дампы памяти, старые логи CBS/DISM"), "", false, "WER", true)
+                .CheckWarn = Loc.T("проверяющий открывает архив отчётов об ошибках (ReportArchive): там видны падения программ, в том числе читов. Пустой архив вызывает подозрение.");
             job(g4, Loc.T(@"Остатки установщиков драйверов (C:\NVIDIA, C:\AMD)"), "", true, "GPUINST", true);
             job(g4, Loc.T("Сжатие хранилища компонентов WinSxS (DISM /StartComponentCleanup)"), Loc.T("5–20 минут. Удаляет заменённые версии компонентов."), true, "COMPONENTS", true);
-            add(g4, Loc.T("Контроль памяти: автоочистка временных файлов раз в месяц"), Loc.T("Корзину и «Загрузки» не трогает."), true, (c, t) =>
+            var sense = add(g4, Loc.T("Контроль памяти: автоочистка временных файлов раз в месяц"), Loc.T("Корзину и «Загрузки» не трогает."), false, (c, t) =>
             {
                 const string sp = @"HKCU\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy";
                 RegList(c, R(sp, "01", 1), R(sp, "2048", 30), R(sp, "04", 1), R(sp, "08", 0), R(sp, "32", 0));
             });
-            job(g4, Loc.T("Очистить корзину"), Loc.T("Восстановить файлы из корзины после этого будет нельзя."), false, "RECYCLE", true);
-            job(g4, Loc.T("Кэш браузеров (Chrome, Edge, Brave, Firefox, Яндекс, Opera)"), Loc.T("Закройте браузеры. Пароли и история не удаляются; первые заходы на сайты будут чуть медленнее."), false, "BROWSER", true);
+            sense.CheckWarn = Loc.T("Windows будет сама чистить временные файлы, а перед проверкой их чистить нельзя.");
+            job(g4, Loc.T("Очистить корзину"), Loc.T("Восстановить файлы из корзины после этого будет нельзя."), false, "RECYCLE", true)
+                .CheckWarn = Loc.T("не очищайте корзину перед проверкой — это выглядит как сокрытие следов.");
+            job(g4, Loc.T("Кэш браузеров (Chrome, Edge, Brave, Firefox, Яндекс, Opera)"), Loc.T("Закройте браузеры. Пароли и история не удаляются; первые заходы на сайты будут чуть медленнее."), false, "BROWSER", true)
+                .CheckWarn = Loc.T("очистка браузеров перед проверкой может выглядеть как сокрытие следов.");
 
             string g5 = Loc.T("Встроенные приложения Windows (удаление — вернуть только переустановкой из Microsoft Store)");
             var names = new HashSet<string>(InstalledAppx(), StringComparer.OrdinalIgnoreCase);

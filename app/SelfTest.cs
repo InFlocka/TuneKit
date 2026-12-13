@@ -1,4 +1,5 @@
-﻿using System;
+﻿using System.Collections.Generic;
+using System;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -38,6 +39,12 @@ namespace TuneKit
                 step("Настройка Windows", () => string.Join("\n", Tweaks.For(i).Select(t => t.Kind + " | " + t.Title + " | по умолчанию " + t.Default + " | " + t.State)));
                 step("Оптимизация", () => string.Join("\n", Optimize.Items(i).Select(t => t.Group + " | " + t.Title + (t.Done ? " | уже сделано" : "") + (string.IsNullOrEmpty(t.Status) ? "" : " | " + t.Status))));
                 step("Снимок для замеров", () => string.Join("\n", Measures.State(i, null, null, null).Select(k => k.Key + " = " + k.Value)));
+                step("Следы Windows для проверки на читы", () =>
+                {
+                    var tr = TraceCheck.Run();
+                    if (tr.Count < 8) throw new Exception("пунктов проверки меньше 8: " + tr.Count);
+                    return string.Join("\n", tr.Select(t => (t.Ok ? "OK   " : "НЕТ  ") + t.Title + (t.Ok ? "" : " — " + t.Problem)));
+                });
                 step("Ядра для теста игры", () =>
                 {
                     var l3 = CoreSet.L3Groups();
@@ -111,6 +118,14 @@ namespace TuneKit
                             foreach (var t in Tweaks.For(i)) { var x = t.Title + t.Why + t.State; }
                             foreach (var t in Optimize.Items(i)) { var x = t.Title + t.Status; }
                             Measures.State(i, null, null, null);
+                            foreach (var t in TraceCheck.Run()) { var x = t.Title + t.Detail + t.Problem; }
+                            NetTest.Format(new List<NetTarget> {
+                                new NetTarget { Name = Loc.T("Роутер"), Host = "192.168.0.1", Sent = 4, Lost = 4 },
+                                new NetTarget { Name = Loc.T("Провайдер (первый узел)"), Host = "10.0.0.1", Sent = 4, Lost = 4 },
+                                new NetTarget { Name = "Cloudflare", Host = "1.1.1.1", Sent = 4, Lost = 0, Rtt = { 20, 21 } },
+                                new NetTarget { Name = Loc.T("Ваш адрес"), Host = "x", Sent = 4, Lost = 4 } });
+                            NetTest.Format(new List<NetTarget> { new NetTarget { Name = Loc.T("Роутер"), Host = "1", Sent = 4, Rtt = { 30, 1, 40, 1 } },
+                                new NetTarget { Name = "Cloudflare", Host = "1.1.1.1", Sent = 4, Lost = 2, Rtt = { 20, 90 } } });
                         }
                     }
                     finally { Loc.TrackMissing = false; }
@@ -121,6 +136,16 @@ namespace TuneKit
                 Loc.Set(was);
                 if (miss > 0) throw new Exception("есть тексты без перевода:\n" + rep);
                 return rep.ToString().TrimEnd();
+            });
+            step("Сеть: формат и выводы", () =>
+            {
+                var fake = new List<NetTarget> {
+                    new NetTarget { Name = Loc.T("Роутер"), Host = "192.168.0.1", Sent = 4, Lost = 0, Rtt = { 1, 2, 1, 1 } },
+                    new NetTarget { Name = "Cloudflare", Host = "1.1.1.1", Sent = 4, Lost = 1, Rtt = { 20, 45, 22 } } };
+                string f = NetTest.Format(fake);
+                if (!f.Contains("1.1.1.1")) throw new Exception("нет строки цели");
+                var gw = NetTest.Gateway();
+                return f + "\nОсновной шлюз: " + (gw == null ? "нет" : gw.ToString());
             });
             step("Замеры (файл)", () => Measures.Text() ?? "замеров нет");
             step("ZenTimings / TestMem5", () => "ZenTimings: " + (Tools.ToolPath("ZenTimings") ?? "нет") + "\nTestMem5 конфиги: " + string.Join(", ", Tools.Tm5Configs()));

@@ -60,6 +60,8 @@ jobs:
           Download **TuneKit-Setup.exe** below and install it (Windows 10 1903+ / 11, uses the built-in .NET Framework 4.8). TuneKit appears in the Start menu and then updates itself.
           Portable: run **TuneKit.exe** without installing — the first update installs TuneKit as a normal program.
 
+          What's new in 2.2: new look with smooth animations; check of the Windows traces that GTA 5 RP cheat checks look at, with one-click restore; warnings on items that could look like hiding traces (no longer selected by default); "Roll back everything"; network test (ping, jitter, loss: home / provider / internet); Windows repair buttons (DNS, network reset, audio, shader cache).
+
           Interface languages: English (default), Русский, Українська, Polski, Deutsch.
           TuneKit is still in development and will keep being updated: new features and fixes arrive through auto-update.
 

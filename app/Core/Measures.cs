@@ -70,7 +70,7 @@ namespace TuneKit
             Loc.T("После лимитов PBO / Curve Optimizer"),
             Loc.T("После таймингов и напряжения памяти") };
         public static readonly string[] Groups = { Loc.T("Игра"), Loc.T("Процессор"), Loc.T("Под нагрузкой"), Loc.T("Память"), Loc.T("Отклик системы"), Loc.T("Фон Windows") };
-        public static readonly string[] Colors = { "#64748B", "#4F9DFF", "#34D399", "#A78BFA", "#F59E0B", "#F472B6", "#22D3EE", "#EF4444" };
+        public static readonly string[] Colors = { "#64748B", "#38BDF8", "#34D399", "#A78BFA", "#F59E0B", "#F472B6", "#22D3EE", "#EF4444" };
 
         static string FileName { get { return Path.Combine(Util.DataDir, "measures.json"); } }
 
