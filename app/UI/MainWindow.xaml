@@ -56,7 +56,6 @@
     <!-- главное действие вкладки: градиент акцента, тёмный текст, лёгкое свечение -->
     <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="Background" Value="{StaticResource AccentGrad}"/><Setter Property="BorderBrush" Value="#5EEAD4"/><Setter Property="Foreground" Value="#04201D"/><Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Effect"><Setter.Value><DropShadowEffect Color="#2DD4BF" BlurRadius="16" ShadowDepth="0" Opacity="0.28"/></Setter.Value></Setter>
     </Style>
     <!-- кнопки в шапке вкладки переносятся на новую строку, а не обрезаются -->
     <Style x:Key="Bar" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Margin" Value="0,0,8,6"/></Style>
@@ -139,7 +138,6 @@
           </Border>
           <Border x:Name="Bar" Width="3" HorizontalAlignment="Left" Margin="0,9" CornerRadius="2" Background="{StaticResource AccentGrad}" RenderTransformOrigin="0.5,0.5">
             <Border.RenderTransform><ScaleTransform ScaleY="0"/></Border.RenderTransform>
-            <Border.Effect><DropShadowEffect Color="#2DD4BF" BlurRadius="10" ShadowDepth="0" Opacity="0.9"/></Border.Effect>
           </Border>
           <StackPanel Orientation="Horizontal" Margin="13,9,10,9">
             <TextBlock x:Name="Ic" Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" Width="24" VerticalAlignment="Center" Foreground="#5F6E7B"/>
@@ -240,9 +238,7 @@
       <DockPanel>
         <!-- логотип: «пульс» — линия графика времени кадра в градиентном квадрате -->
         <Grid DockPanel.Dock="Left" Width="28" Height="28" VerticalAlignment="Center">
-          <Border CornerRadius="8" Background="{StaticResource AccentGrad}">
-            <Border.Effect><DropShadowEffect Color="#2DD4BF" BlurRadius="14" ShadowDepth="0" Opacity="0.45"/></Border.Effect>
-          </Border>
+          <Border CornerRadius="8" Background="{StaticResource AccentGrad}"/>
           <Path Data="M4,15 L9,15 L11.5,8.5 L15,20 L17.5,12 L19,15 L24,15" Stroke="#04201D" StrokeThickness="2.1" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
         </Grid>
         <TextBlock DockPanel.Dock="Left" FontWeight="Bold" FontSize="15" Margin="10,0,10,0" VerticalAlignment="Center"><Run Text="Tune"/><Run Text="Kit" Foreground="#2DD4BF"/></TextBlock>
@@ -572,6 +568,12 @@
               <StackPanel>
                 <TextBlock Text="Язык интерфейса. После выбора TuneKit перезапустится." TextWrapping="Wrap" Foreground="#8FA0AE" Margin="0,0,0,8"/>
                 <ComboBox x:Name="CmbLang2" Width="200" HorizontalAlignment="Left" Margin="0"/>
+              </StackPanel>
+            </GroupBox>
+            <GroupBox Header="Интерфейс">
+              <StackPanel>
+                <CheckBox x:Name="ChkAnim" Content="Плавные анимации (появление карточек, стрелки датчиков)"/>
+                <TextBlock Text="Если окно подтормаживает или часть кнопок отрисовывается не сразу — выключите." TextWrapping="Wrap" Foreground="#8FA0AE" Margin="26,4,0,0"/>
               </StackPanel>
             </GroupBox>
             <GroupBox Header="Обновления">

@@ -21,6 +21,8 @@ namespace TuneKit
         public string CheckWarn;
         public bool Default, Irreversible, Done;
         public Action<ChangeSet, OptItem> Apply;
+        /// <summary>Вернуть стандартное значение Windows (для пунктов, мешающих проверке на читы).</summary>
+        public Action<ChangeSet> Revert;
         public StartupEntry Data;
         public List<string> Pending;
     }
@@ -177,9 +179,11 @@ namespace TuneKit
                 R(@"HKCU\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", 1),
                 R(@"HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "AllowRecallEnablement", 0),
                 R(@"HKLM\SOFTWARE\Policies\Microsoft\Edge", "HubsSidebarEnabled", 0)));
-            add(g1, Loc.T("Журнал действий (Timeline) — выключить"), Loc.T("Windows перестаёт собирать и отправлять историю действий."), false, (c, t) =>
-            { foreach (string v in new[] { "EnableActivityFeed", "PublishUserActivities", "UploadUserActivities" }) c.SetReg(@"HKLM\SOFTWARE\Policies\Microsoft\Windows\System", v, 0); })
-                .CheckWarn = Loc.T("проверяющий смотрит, какие программы запускались. Выключенная история действий выглядит как сокрытие следов.");
+            var tl = add(g1, Loc.T("Журнал действий (Timeline) — выключить"), Loc.T("Windows перестаёт собирать и отправлять историю действий."), false, (c, t) =>
+            { foreach (string v in new[] { "EnableActivityFeed", "PublishUserActivities", "UploadUserActivities" }) c.SetReg(@"HKLM\SOFTWARE\Policies\Microsoft\Windows\System", v, 0); });
+            // вернуть: история действий снова ведётся на ПК (отправка в облако Microsoft остаётся выключенной)
+            tl.Revert = c => { foreach (string v in new[] { "EnableActivityFeed", "PublishUserActivities" }) c.SetReg(@"HKLM\SOFTWARE\Policies\Microsoft\Windows\System", v, 1); };
+            tl.CheckWarn = Loc.T("проверяющий смотрит, какие программы запускались. Выключенная история действий выглядит как сокрытие следов.");
             add(g1, Loc.T("Оптимизация доставки — только локальная сеть"), Loc.T("Windows не раздаёт обновления через интернет другим компьютерам (не тратит канал во время игры)."), true,
                 (c, t) => c.SetReg(@"HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization", "DODownloadMode", 1));
             add(g1, Loc.T("Скрыть кнопки «Виджеты» и Copilot на панели задач, рекламу OneDrive в Проводнике"), Loc.T("Только внешний вид."), true, (c, t) => RegList(c,
@@ -267,6 +271,7 @@ namespace TuneKit
                 const string sp = @"HKCU\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy";
                 RegList(c, R(sp, "01", 1), R(sp, "2048", 30), R(sp, "04", 1), R(sp, "08", 0), R(sp, "32", 0));
             });
+            sense.Revert = c => c.SetReg(@"HKCU\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy", "01", 0);
             sense.CheckWarn = Loc.T("Windows будет сама чистить временные файлы, а перед проверкой их чистить нельзя.");
             job(g4, Loc.T("Очистить корзину"), Loc.T("Восстановить файлы из корзины после этого будет нельзя."), false, "RECYCLE", true)
                 .CheckWarn = Loc.T("не очищайте корзину перед проверкой — это выглядит как сокрытие следов.");

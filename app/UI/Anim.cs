@@ -14,7 +14,10 @@ namespace TuneKit
 {
     public static class Anim
     {
-        public static readonly bool On = SystemParameters.ClientAreaAnimation && (RenderCapability.Tier >> 16) >= 1;
+        static readonly bool Sys = SystemParameters.ClientAreaAnimation && (RenderCapability.Tier >> 16) >= 1;
+        /// <summary>Выключатель в «Настройках» (по умолчанию включено).</summary>
+        public static bool Enabled = true;
+        public static bool On { get { return Enabled && Sys; } }
         static readonly IEasingFunction Out = new CubicEase { EasingMode = EasingMode.EaseOut };
 
         static Duration D(double ms) { return new Duration(TimeSpan.FromMilliseconds(ms)); }
@@ -31,7 +34,7 @@ namespace TuneKit
             }
             var begin = TimeSpan.FromMilliseconds(delayMs);
             var fade = new DoubleAnimation(0, 1, D(ms)) { BeginTime = begin, EasingFunction = Out };
-            fade.Completed += (s, a) => { e.Opacity = 1; e.BeginAnimation(UIElement.OpacityProperty, null); };
+            fade.Completed += (s, a) => Settle(e);
             e.Opacity = 0;
             e.BeginAnimation(UIElement.OpacityProperty, fade);
             if (tt != null) tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(dy, 0, D(ms)) { BeginTime = begin, EasingFunction = Out });
@@ -44,12 +47,36 @@ namespace TuneKit
             var cards = new List<FrameworkElement>();
             Collect(root, cards, 0);
             int i = 0;
+            var moved = new List<FrameworkElement>();
             foreach (var c in cards)
             {
                 Hover(c as Border);
-                if (i < max && c.IsVisible) Rise(c, i * step, 12, 300);
+                if (i < max && c.IsVisible) { Rise(c, i * step, 12, 300); moved.Add(c); }
                 i++;
             }
+            // страховка: что бы ни случилось с анимацией (свёрнутое окно, перестройка вкладки), через секунду
+            // всё гарантированно видно и стоит на месте — без «пропавших» кнопок
+            if (moved.Count > 0) Finish(moved, i * step + 600);
+        }
+
+        /// <summary>Снимает анимации и ставит итоговое состояние: полностью видно, без сдвига.</summary>
+        public static void Finish(IEnumerable<FrameworkElement> list, double afterMs)
+        {
+            var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(afterMs) };
+            t.Tick += (s, a) =>
+            {
+                t.Stop();
+                foreach (var e in list) Settle(e);
+            };
+            t.Start();
+        }
+
+        public static void Settle(UIElement e)
+        {
+            if (e == null) return;
+            e.BeginAnimation(UIElement.OpacityProperty, null); e.Opacity = 1;
+            var tt = e.RenderTransform as TranslateTransform;
+            if (tt != null && !tt.IsFrozen) { tt.BeginAnimation(TranslateTransform.YProperty, null); tt.Y = 0; }
         }
 
         static bool IsCard(DependencyObject d)
@@ -88,12 +115,6 @@ namespace TuneKit
             b.MouseLeave += (s, e) => brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(baseC, D(320)) { EasingFunction = Out });
         }
 
-        /// <summary>Плавное изменение высоты (столбики загрузки ядер).</summary>
-        public static void Height(FrameworkElement e, double to, double ms = 350)
-        {
-            if (!On) { e.BeginAnimation(FrameworkElement.HeightProperty, null); e.Height = to; return; }
-            e.BeginAnimation(FrameworkElement.HeightProperty, new DoubleAnimation(to, D(ms)) { EasingFunction = Out });
-        }
 
         // ---------- плавные «стрелки» датчиков: значение догоняет цель, пока не догонит ----------
         public interface ITween { bool Step(double k); }
@@ -112,7 +133,7 @@ namespace TuneKit
             double dt = lastT == TimeSpan.Zero ? 1.0 / 60 : Math.Min(0.1, (now - lastT).TotalSeconds);
             if (now == lastT) return;
             lastT = now;
-            double k = 1 - Math.Exp(-dt / 0.12);
+            double k = 1 - Math.Exp(-dt / 0.08);
             for (int i = tweens.Count - 1; i >= 0; i--) if (!tweens[i].Step(k)) tweens.RemoveAt(i);
             if (tweens.Count == 0) { CompositionTarget.Rendering -= OnFrame; hookedRender = false; }   // всё догнало — кадры не рисуем
         }

@@ -130,6 +130,7 @@ namespace TuneKit
 
         public MainWindow()
         {
+            Anim.Enabled = settings.Initial("ui|anim", true);
             InitializeComponent();
             Loc.TranslateTree(this);
             try { Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/Resources/TuneKit.ico")); } catch { }
@@ -151,7 +152,7 @@ namespace TuneKit
             dashTimer.Tick += (s, e) => { if (Tabs.SelectedIndex == 0) try { UpdateDashboard(); } catch { } };
             optTimer.Tick += (s, e) => OptTick();
             testTimer.Start(); toolTimer.Start(); dashTimer.Start(); optTimer.Start();
-            Loaded += (s, e) => Anim.Rise(Root, 0, 8, 420);
+            Loaded += (s, e) => { Anim.Rise(Root, 0, 8, 420); Anim.Finish(new[] { Root }, 900); };
             ContentRendered += OnRendered;
             Closing += OnClosing;
         }
@@ -257,6 +258,7 @@ namespace TuneKit
                 tm5.UserStopped = true;
                 try { var p = tm5.Process; if (!p.HasExited) { p.CloseMainWindow(); if (!p.WaitForExit(5000)) p.Kill(); } } catch { }
             };
+            ChkAnim.Click += (s, e) => { settings.Choices["ui|anim"] = ChkAnim.IsChecked == true; settings.Save(); Anim.Enabled = ChkAnim.IsChecked == true; };
             ChkAutoUpd.Click += (s, e) => { settings.AutoUpdate = ChkAutoUpd.IsChecked == true; settings.Save(); if (settings.AutoUpdate) StartUpdateCheck(false); };
             BtnCheckUpd.Click += (s, e) => StartUpdateCheck(true);
             BtnReleases.Click += (s, e) => Open("https://github.com/" + Updater.Repo + "/releases");
@@ -275,7 +277,7 @@ namespace TuneKit
             if (!Anim.On) return;
             var page = Tabs.Template.FindName("PART_SelectedContentHost", Tabs) as UIElement;
             if (page == null) return;
-            if (whole) Anim.Rise(page, 0, 10, 240);
+            if (whole) { Anim.Rise(page, 0, 10, 240); Anim.Finish(new[] { (FrameworkElement)page }, 600); }
             Dispatcher.BeginInvoke(new Action(() => Anim.Stagger(page)), DispatcherPriority.Loaded);
         }
 
@@ -347,6 +349,7 @@ namespace TuneKit
                 : Loc.T("Запущен отдельным файлом, без установки. Первое обновление установит TuneKit в Program Files (ярлык на рабочем столе и в меню «Пуск»)."))
                 + Loc.T("\nДанные (отчёты, замеры, резервные копии): ") + Util.DataDir + Loc.T("\nTuneKit ещё разрабатывается и будет обновляться: новые функции и исправления приходят через автообновление.");
             ChkAutoUpd.IsChecked = settings.AutoUpdate;
+            ChkAnim.IsChecked = Anim.Enabled;
             TxtUpdState.Text = settings.AutoUpdate ? Loc.T("Проверка при запуске…") : Loc.T("Автообновление выключено.");
         }
 
@@ -704,7 +707,20 @@ namespace TuneKit
                     string key = Settings.ChoiceKey("opt", t.Title);
                     var cb = new CheckBox { IsChecked = settings.Initial(key, t.Default), Tag = key };
                     UIElement right;
-                    if (t.Done) { cb.IsChecked = false; cb.IsEnabled = false; cb.Visibility = Visibility.Hidden; right = Pill(Loc.T("✔ сделано"), true); }
+                    if (t.Done)
+                    {
+                        cb.IsChecked = false; cb.IsEnabled = false; cb.Visibility = Visibility.Hidden; right = Pill(Loc.T("✔ сделано"), true);
+                        if (t.Revert != null)
+                        {
+                            var tt = t;
+                            var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+                            var bt = new Button { Content = Loc.T("Включить обратно"), Style = (Style)FindResource("Primary"), Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 8, 0),
+                                ToolTip = Loc.T("Вернуть стандартные значения Windows. Резервная копия сохраняется, откат — кнопкой «Откатить последнее применение».") };
+                            bt.Click += (s2, e2) => RevertOpt(tt);
+                            sp.Children.Add(bt); ((FrameworkElement)right).VerticalAlignment = VerticalAlignment.Center; sp.Children.Add(right);
+                            right = sp;
+                        }
+                    }
                     else if (!string.IsNullOrEmpty(t.Status))
                     {
                         right = Pill(t.Status.Length <= 28 ? t.Status : Loc.T("● не сделано"), false);
@@ -785,8 +801,8 @@ namespace TuneKit
                 UIElement right = null;
                 if (!t.Manual && t.Fix != null)
                 {
-                    var bt = new Button { Content = Loc.T("Исправить"), Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, IsEnabled = isAdmin };
-                    bt.ToolTip = isAdmin ? Loc.T("Вернуть стандартные значения Windows. Резервная копия сохраняется, откат — кнопкой «Откатить последнее применение».") : Loc.T("Нужны права администратора: перезапустите TuneKit от имени администратора.");
+                    var bt = new Button { Content = Loc.T("Включить"), Style = (Style)FindResource("Primary"), Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
+                    bt.ToolTip = isAdmin ? Loc.T("Вернуть стандартные значения Windows. Резервная копия сохраняется, откат — кнопкой «Откатить последнее применение».") : Loc.T("Нужны права администратора: TuneKit предложит перезапуститься от имени администратора.");
                     bt.Click += (s2, e2) => FixTrace(tt);
                     right = bt;
                 }
@@ -805,8 +821,18 @@ namespace TuneKit
             }
             PanelRec.Children.Add(rc);
         }
+        // без прав администратора: предложить перезапуск с ними и вернуться на ту же вкладку
+        bool NeedAdmin()
+        {
+            if (isAdmin) return false;
+            if (Ask(Loc.T("Для этого нужны права администратора. Перезапустить TuneKit от имени администратора?")))
+                try { Process.Start(new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "--relaunch --tab " + Tabs.SelectedIndex) { UseShellExecute = true, Verb = "runas" }); Close(); } catch { }
+            return true;
+        }
+
         async void FixTrace(TraceItem t)
         {
+            if (NeedAdmin()) return;
             if (!Ask(Loc.T("Вернуть стандартные настройки Windows для пункта «") + t.Title + Loc.T("»?\nНайдено: ") + t.Problem + Loc.T("\n\nРезервная копия сохранится — откатить можно кнопкой «Откатить последнее применение».")))
                 return;
             Cursor = Cursors.Wait;
@@ -819,6 +845,26 @@ namespace TuneKit
                 var now = traces.FirstOrDefault(x => x.Title == t.Title);
                 SetStatus(now == null || now.Ok ? Loc.T("Исправлено: ") + t.Title + Loc.T(". Некоторые изменения заработают после перезагрузки.") : Loc.T("Исправлено не всё: ") + now.Problem);
                 if (info != null) BuildInfoPanel(TxtInfo.Text, Recommendations.For(info));
+            }
+            catch (Exception ex) { SetStatus(Loc.T("Ошибка: ") + ex.Message); }
+            finally { Cursor = null; }
+        }
+
+        async void RevertOpt(OptItem t)
+        {
+            if (NeedAdmin()) return;
+            if (!Ask(Loc.T("Вернуть стандартные настройки Windows для пункта «") + t.Title + Loc.T("»?\n\nРезервная копия сохранится — откатить можно кнопкой «Откатить последнее применение».")))
+                return;
+            Cursor = Cursors.Wait;
+            try
+            {
+                var c = new ChangeSet();
+                await Task.Run(() => t.Revert(c));
+                if (c.Backup.Count > 0) c.Save();
+                var items = await Task.Run(() => Optimize.Items(info));
+                BuildOptPanel(items);
+                try { traces = await Task.Run(() => TraceCheck.Run()); if (info != null) BuildInfoPanel(TxtInfo.Text, Recommendations.For(info)); } catch { }
+                SetStatus(Loc.T("Включено обратно: ") + t.Title + Loc.T(". Некоторые изменения заработают после перезагрузки."));
             }
             catch (Exception ex) { SetStatus(Loc.T("Ошибка: ") + ex.Message); }
             finally { Cursor = null; }
@@ -1138,7 +1184,7 @@ namespace TuneKit
             var grid = new Grid { Width = 140, Height = 118, HorizontalAlignment = HorizontalAlignment.Center };
             grid.Children.Add(new Path { Data = Arc(1), Stroke = B("#1A232E"), StrokeThickness = 11, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
             var fg = new Path { Stroke = B(color), StrokeThickness = 11, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-                Effect = new DropShadowEffect { Color = (Color)ColorConverter.ConvertFromString(color), BlurRadius = 14, ShadowDepth = 0, Opacity = 0.55 } };
+            };
             grid.Children.Add(fg);
             var vs = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) };
             var val = new TextBlock { Text = "—", FontSize = 26, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
@@ -1164,7 +1210,9 @@ namespace TuneKit
                 if (G.Off || G.Last < 0) { G.ShownF = 0; G.ShownV = 0; }   // первое значение — стрелка «разгоняется» от нуля
                 G.Off = false; G.TargetF = f; G.TargetV = v; G.Final = text; G.ArcOf = Arc;
                 G.Fmt = text.Contains(Ru.NumberFormat.NumberDecimalSeparator) ? "0.0" : "0";
-                G.Last = f; Anim.Track(G);
+                G.Last = f;
+                if (Math.Abs(f - G.ShownF) < 0.03) { G.ShownF = f; G.ShownV = v; G.Arc.Data = Arc(f); G.Value.Text = text; }   // мелкое колебание — без анимации, кадры не рисуем
+                else Anim.Track(G);
             }
             else
             {
@@ -1357,7 +1405,7 @@ namespace TuneKit
             SetGauge(g["GpuTemp"], m.GpuTemp, N(m.GpuTemp), !double.IsNaN(m.GpuPower) ? N(m.GpuPower) + Loc.T(" Вт") : !m.HasNvml && !m.GpuFromLhm ? noSens : " ");
             SetGauge(g["Ram"], m.RamLoad, N(m.RamLoad), N(m.RamUsedGB, "0.0") + " / " + N(m.RamTotalGB, "0.0") + Loc.T(" ГБ"));
             var cl = m.CoreLoad;
-            for (int c = 0; c < Math.Min(cl.Length, coreBars.Count); c++) { Anim.Height(coreBars[c].Fill, Math.Round(barH * cl[c] / 100), 450); coreBars[c].Pct.Text = ((int)cl[c]).ToString(); }
+            for (int c = 0; c < Math.Min(cl.Length, coreBars.Count); c++) { coreBars[c].Fill.Height = Math.Round(barH * cl[c] / 100); coreBars[c].Pct.Text = ((int)cl[c]).ToString(); }
             string hw = m.HasCpuSensors ? null : noSens;
             det[Loc.T("ЦП частота")].Text = N(m.CpuMHz) + Loc.T(" МГц (оценка Windows)");
             det[Loc.T("ЦП лимиты PBO")].Text = !isAmdCpu ? Loc.T("есть только у AMD Ryzen") : hw ?? (double.IsNaN(m.PptPct)
@@ -1678,7 +1726,7 @@ namespace TuneKit
                 {
                     case "ready":
                         TxtUpd.Text = Loc.T("Обновление ") + r.Version + Loc.T(" скачано — установится при закрытии TuneKit");
-                        UpdBar.Visibility = Visibility.Visible;
+                        UpdBar.Visibility = Visibility.Visible; TxtHead.Visibility = Visibility.Collapsed;   // иначе в окне не помещается кнопка
                         TxtUpdState.Text = Loc.T("Скачана версия ") + r.Version + Loc.T(". Установится сама при закрытии TuneKit или кнопкой «Перезапустить и обновить» сверху.");
                         SetStatus(Loc.T("Скачано обновление TuneKit ") + r.Version + ".");
                         break;
