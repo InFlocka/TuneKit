@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -62,7 +62,7 @@ namespace TuneKit
 
     public partial class MainWindow : Window
     {
-        static readonly CultureInfo Ru = CultureInfo.GetCultureInfo("ru-RU");
+        static CultureInfo Ru { get { return Loc.Culture; } }
         readonly Dictionary<string, SolidColorBrush> brushes = new Dictionary<string, SolidColorBrush>();
 
         SystemInfo info;
@@ -117,6 +117,7 @@ namespace TuneKit
         public MainWindow()
         {
             InitializeComponent();
+            Loc.TranslateTree(this);
             try { Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/Resources/TuneKit.ico")); } catch { }
             SourceInitialized += (s, e) =>
             {
@@ -129,7 +130,7 @@ namespace TuneKit
             InitHeader();
             InitMemoryTab();
             foreach (var p in Measures.Presets) CmbMeasPreset.Items.Add(p);
-            try { ShowMeasures(); } catch (Exception ex) { TxtMeasState.Text = "Не удалось показать замеры: " + ex.Message; }
+            try { ShowMeasures(); } catch (Exception ex) { TxtMeasState.Text = Loc.T("Не удалось показать замеры: ") + ex.Message; }
             InitDashboard();
             testTimer.Tick += (s, e) => TestTick();
             toolTimer.Tick += (s, e) => { try { ToolsTick(); } catch { } };
@@ -181,26 +182,26 @@ namespace TuneKit
         void WireEvents()
         {
             BtnScan.Click += (s, e) => Scan();
-            BtnReport.Click += (s, e) => { if (info == null) Scan(); string f = Report(); SetStatus("Отчёт сохранён: " + f); Open(f); };
+            BtnReport.Click += (s, e) => { if (info == null) Scan(); string f = Report(); SetStatus(Loc.T("Отчёт сохранён: ") + f); Open(f); };
             BtnCpuAll.Click += (s, e) => StartCpuAll();
             BtnCpuCore.Click += (s, e) => StartCpuCore();
             BtnMem.Click += (s, e) => StartMem();
-            BtnStop.Click += (s, e) => { cpu.StopRequested = true; mem.StopRequested = true; SetStatus("Останавливаю…"); };
+            BtnStop.Click += (s, e) => { cpu.StopRequested = true; mem.StopRequested = true; SetStatus(Loc.T("Останавливаю…")); };
             BtnCsv.Click += (s, e) => OpenSession();
             BtnApply.Click += (s, e) => ApplyTweaks();
-            BtnUndo.Click += (s, e) => { if (!Ask("Вернуть значения из последней резервной копии?")) return; string r = ChangeSet.UndoLast(); TxtApply.Visibility = Visibility.Visible; TxtApply.Text = r; SetStatus(r); };
+            BtnUndo.Click += (s, e) => { if (!Ask(Loc.T("Вернуть значения из последней резервной копии?"))) return; string r = ChangeSet.UndoLast(); TxtApply.Visibility = Visibility.Visible; TxtApply.Text = r; SetStatus(r); };
             BtnBiosSave.Click += (s, e) =>
             {
                 if (info == null) Scan();
-                string f = System.IO.Path.Combine(Util.DataDir, "BIOS-инструкция-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".txt");
+                string f = System.IO.Path.Combine(Util.DataDir, Loc.T("BIOS-инструкция-") + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".txt");
                 File.WriteAllText(f, TxtBios.Text, new UTF8Encoding(true));
-                SetStatus("Сохранено: " + f); Open(f);
+                SetStatus(Loc.T("Сохранено: ") + f); Open(f);
             };
             BtnOptRec.Click += (s, e) => { foreach (var r in optRows) if (r.Check.IsEnabled) { r.Check.IsChecked = r.Item.Default; settings.Choices[(string)r.Check.Tag] = r.Item.Default; } settings.Save(); UpdateOptCount(); };
             BtnOptNone.Click += (s, e) => { foreach (var r in optRows) if (r.Check.IsEnabled) { r.Check.IsChecked = false; settings.Choices[(string)r.Check.Tag] = false; } settings.Save(); UpdateOptCount(); };
             BtnOptUndo.Click += (s, e) =>
             {
-                if (!Ask("Вернуть значения из последней резервной копии?\n(Очистку и удалённые приложения вернуть нельзя.)")) return;
+                if (!Ask(Loc.T("Вернуть значения из последней резервной копии?\n(Очистку и удалённые приложения вернуть нельзя.)"))) return;
                 string r = ChangeSet.UndoLast(); TxtOpt.Visibility = Visibility.Visible; TxtOpt.AppendText("\r\n" + r + "\r\n"); SetStatus(r);
             };
             BtnOptApply.Click += (s, e) => ApplyOpt();
@@ -220,13 +221,13 @@ namespace TuneKit
             {
                 string x = Tools.ToolPath("ZenTimings"); if (x == null) return;
                 zen = new ZenReader(); zen.Start(x);
-                BtnZenRead.IsEnabled = false; TxtZenHead.Text = "Запуск ZenTimings…";
+                BtnZenRead.IsEnabled = false; TxtZenHead.Text = Loc.T("Запуск ZenTimings…");
             };
             BtnTm5Start.Click += (s, e) => StartTm5();
             BtnTm5Stop.Click += (s, e) =>
             {
                 if (tm5 == null || tm5.Done) return;
-                if (!Ask("Остановить тест? Результат сохранится как «прерван».", "TuneKit — TestMem5")) return;
+                if (!Ask(Loc.T("Остановить тест? Результат сохранится как «прерван»."), "TuneKit — TestMem5")) return;
                 tm5.UserStopped = true;
                 try { var p = tm5.Process; if (!p.HasExited) { p.CloseMainWindow(); if (!p.WaitForExit(5000)) p.Kill(); } } catch { }
             };
@@ -237,13 +238,20 @@ namespace TuneKit
             BtnDriver.Click += (s, e) => StartDriverInstall();
             BtnSensReport.Click += (s, e) => ShowSensorReport();
             CmbMeasPreset.SelectionChanged += (s, e) => { if (CmbMeasPreset.SelectedItem != null) TxtMeasName.Text = CmbMeasPreset.SelectedItem.ToString(); };
-            BtnMeasure.Click += (s, e) => { try { StartMeasure(); } catch (Exception ex) { TxtMeasState.Text = "Ошибка: " + ex.Message; BtnMeasure.Content = "▶ Сделать замер (~1,5 мин)"; } };
+            BtnMeasure.Click += (s, e) => { try { StartMeasure(); } catch (Exception ex) { TxtMeasState.Text = Loc.T("Ошибка: ") + ex.Message; BtnMeasure.Content = Loc.T("▶ Сделать замер (~1,5 мин)"); } };
             Tabs.SelectionChanged += (s, e) => { if (e.OriginalSource == Tabs && Tabs.SelectedIndex == 3) try { UpdateMemTools(); } catch { } };
         }
 
         void InitHeader()
         {
-            TxtVer.Text = App.Version;
+            TxtVer.Text = App.Version + " · " + Loc.T("в разработке");
+            TxtVer.ToolTip = Loc.T("TuneKit ещё разрабатывается и регулярно обновляется: новые функции и исправления приходят через автообновление.");
+            foreach (var cb in new[] { CmbLang, CmbLang2 })
+            {
+                foreach (var l in Loc.All) cb.Items.Add(l);
+                cb.SelectedItem = Loc.All.First(l => l.Code == Loc.Code);
+                cb.SelectionChanged += (s, e) => ChangeLanguage(((ComboBox)s).SelectedItem as Loc.Language);
+            }
             try
             {
                 string c = Util.Wmi("SELECT Name FROM Win32_Processor").Select(o => Util.S(o, "Name")).FirstOrDefault() ?? "";
@@ -254,11 +262,11 @@ namespace TuneKit
             catch { }
             string dir = Updater.InstallDir();
             TxtAbout.Text = "TuneKit " + App.Version + ". " + (dir != null
-                ? "Установлен в " + dir + " — обновления ставятся поверх, настройки и замеры сохраняются."
-                : "Запущен отдельным файлом, без установки. Первое обновление установит TuneKit в Program Files (ярлык на рабочем столе и в меню «Пуск»).")
-                + "\nДанные (отчёты, замеры, резервные копии): " + Util.DataDir;
+                ? Loc.T("Установлен в ") + dir + Loc.T(" — обновления ставятся поверх, настройки и замеры сохраняются.")
+                : Loc.T("Запущен отдельным файлом, без установки. Первое обновление установит TuneKit в Program Files (ярлык на рабочем столе и в меню «Пуск»)."))
+                + Loc.T("\nДанные (отчёты, замеры, резервные копии): ") + Util.DataDir + Loc.T("\nTuneKit ещё разрабатывается и будет обновляться: новые функции и исправления приходят через автообновление.");
             ChkAutoUpd.IsChecked = settings.AutoUpdate;
-            TxtUpdState.Text = settings.AutoUpdate ? "Проверка при запуске…" : "Автообновление выключено.";
+            TxtUpdState.Text = settings.AutoUpdate ? Loc.T("Проверка при запуске…") : Loc.T("Автообновление выключено.");
         }
 
         void OnRendered(object sender, EventArgs e)
@@ -270,6 +278,19 @@ namespace TuneKit
             if (settings.AutoUpdate) StartUpdateCheck(false);
             ToolAutoInstall();
             Scan();
+        }
+
+        // Смена языка: сохранить и перезапустить TuneKit (все тексты строятся заново)
+        void ChangeLanguage(Loc.Language l)
+        {
+            if (l == null || l.Code == Loc.Code || closing) return;
+            settings.Language = l.Code; settings.Save();
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(System.Reflection.Assembly.GetExecutingAssembly().Location, "--relaunch") { UseShellExecute = false });
+                Close();
+            }
+            catch (Exception ex) { SetStatus(Loc.T("Не удалось перезапустить TuneKit: ") + ex.Message + Loc.T(". Язык сменится при следующем запуске.")); }
         }
 
         void OnClosing(object sender, System.ComponentModel.CancelEventArgs e)
@@ -289,10 +310,10 @@ namespace TuneKit
             if (scanning) return;
             scanning = true;
             Cursor = Cursors.Wait; BtnScan.IsEnabled = false;
-            SetStatus("Сканирование… (10–30 секунд)");
+            SetStatus(Loc.T("Сканирование… (10–30 секунд)"));
             try
             {
-                var progress = new Action<string>(m => Dispatcher.BeginInvoke(new Action(() => Status.Text = "Сканирование: " + m)));
+                var progress = new Action<string>(m => Dispatcher.BeginInvoke(new Action(() => Status.Text = Loc.T("Сканирование: ") + m)));
                 info = await Task.Run(() => SystemInfo.Scan(progress));
                 if (closing) return;
                 TxtInfo.Text = info.Format();
@@ -303,14 +324,14 @@ namespace TuneKit
                 BuildBiosPanel(TxtBios.Text);
                 BuildTweaksPanel();
                 FillCoreSets();
-                SetStatus("Сканирование: службы, автозагрузка, приложения…");
+                SetStatus(Loc.T("Сканирование: службы, автозагрузка, приложения…"));
                 var items = await Task.Run(() => Optimize.Items(info));
                 if (closing) return;
                 BuildOptPanel(items);
                 UpdateIrqTags();
-                SetStatus("Готово: " + DateTime.Now.ToString("HH:mm:ss") + ". Рекомендации — во вкладке «Анализ», BIOS — «6. BIOS», замеры до/после — «7. Замеры».");
+                SetStatus(Loc.T("Готово: ") + DateTime.Now.ToString("HH:mm:ss") + Loc.T(". Рекомендации — во вкладке «Анализ», BIOS — «6. BIOS», замеры до/после — «7. Замеры»."));
             }
-            catch (Exception ex) { SetStatus("Ошибка сканирования: " + ex.Message); }
+            catch (Exception ex) { SetStatus(Loc.T("Ошибка сканирования: ") + ex.Message); }
             finally { Cursor = null; BtnScan.IsEnabled = activeTest == null; scanning = false; }
         }
 
@@ -361,7 +382,7 @@ namespace TuneKit
 
         CheckBox ChoiceBox(string key, bool def)
         {
-            var cb = new CheckBox { IsChecked = settings.Initial(key, def), Tag = key, ToolTip = "Отметить для применения" };
+            var cb = new CheckBox { IsChecked = settings.Initial(key, def), Tag = key, ToolTip = Loc.T("Отметить для применения") };
             cb.Click += (s, e) => { settings.Choices[(string)cb.Tag] = cb.IsChecked == true; settings.Save(); };
             return cb;
         }
@@ -375,11 +396,11 @@ namespace TuneKit
             int maxEff = info.EffClass.Length > 0 ? info.EffClass.Max() : 0;
 
             // --- карточка «Windows для игр»
-            var sys = Card("Windows для игр", "Зелёное уже настроено правильно. Жёлтое — стоит изменить: отметьте и нажмите «Применить отмеченное».");
+            var sys = Card(Loc.T("Windows для игр"), Loc.T("Зелёное уже настроено правильно. Жёлтое — стоит изменить: отметьте и нажмите «Применить отмеченное»."));
             bool first = true;
             foreach (var t in items.Where(x => x.Kind != "irq"))
             {
-                string key = Settings.ChoiceKey("tweak", t.Kind == "power" ? "План питания" : t.Title);
+                string key = Settings.ChoiceKey("tweak", t.Kind == "power" ? Loc.T("План питания") : t.Title);
                 if (t.Kind == "power")
                 {
                     var cb = ChoiceBox(key, t.Default);
@@ -389,22 +410,22 @@ namespace TuneKit
                     {
                         var pl = t.Plans[k];
                         string nm = pl.Name; if (t.Plans.Count(x => x.Name == pl.Name) > 1) nm += " [" + pl.Guid.Substring(0, 8) + "]";
-                        combo.Items.Add(pl.Guid == t.CurGuid ? nm + "  (сейчас)" : nm);
+                        combo.Items.Add(pl.Guid == t.CurGuid ? nm + Loc.T("  (сейчас)") : nm);
                         if (pl.Guid == t.Guid) sel = k;
                     }
                     combo.SelectedIndex = sel;
                     combo.SelectionChanged += (s, e) => cb.IsChecked = t.Plans[combo.SelectedIndex].Guid != t.CurGuid;
                     var right = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right };
-                    var pill = Pill(t.Ok ? "✔ подходит для игр" : "⚠ стоит сменить", t.Ok); pill.Margin = new Thickness(0, 0, 0, 6);
+                    var pill = Pill(t.Ok ? Loc.T("✔ подходит для игр") : Loc.T("⚠ стоит сменить"), t.Ok); pill.Margin = new Thickness(0, 0, 0, 6);
                     right.Children.Add(pill); right.Children.Add(combo);
-                    CardBody(sys).Children.Add(Row(cb, "План питания: " + t.Current, t.Detail, right, first));
+                    CardBody(sys).Children.Add(Row(cb, Loc.T("План питания: ") + t.Current, t.Detail, right, first));
                     tweakRows.Add(new TweakRow { Tweak = t, Check = cb, Combo = combo });
                 }
                 else
                 {
                     CheckBox cb = null;
                     if (!t.Ok) cb = ChoiceBox(key, t.Default);
-                    var pill = Pill(t.Ok ? "✔ " + t.Now : "сейчас " + t.Now + " → " + t.State, t.Ok);
+                    var pill = Pill(t.Ok ? "✔ " + t.Now : Loc.T("сейчас ") + t.Now + " → " + t.State, t.Ok);
                     CardBody(sys).Children.Add(Row(cb, t.Title, t.Detail, pill, first));
                     if (cb != null) tweakRows.Add(new TweakRow { Tweak = t, Check = cb });
                 }
@@ -415,19 +436,19 @@ namespace TuneKit
             // --- карточка «Прерывания»
             var irq = items.Where(x => x.Kind == "irq").ToList();
             if (irq.Count == 0) return;
-            var btnRec = new Button { Content = "Выбрать рекомендуемое", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
-            var card = Card("Прерывания: какое ядро процессора обслуживает устройство",
-                "Устройства сообщают процессору о событиях (кадр готов, мышь сдвинулась) через прерывания. Если их обрабатывает загруженное ядро 0 или одно ядро на всех, растёт задержка. " +
-                "Правило: видеокарта, мышь и остальное — каждое на своём физическом ядре, не на ядре 0. Эффект обычно небольшой — проверяйте замером «до/после» на вкладке «7. Замеры»." +
-                (Tweaks.ScoresKnown ? " Рекомендации учитывают «Тест по ядрам»: важным устройствам — самые быстрые ядра." : " Сделайте «Тест по ядрам» (вкладка «2. Тесты») — тогда TuneKit подберёт для видеокарты и мыши самые быстрые ядра."), btnRec);
+            var btnRec = new Button { Content = Loc.T("Выбрать рекомендуемое"), Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
+            var card = Card(Loc.T("Прерывания: какое ядро процессора обслуживает устройство"),
+                Loc.T("Устройства сообщают процессору о событиях (кадр готов, мышь сдвинулась) через прерывания. Если их обрабатывает загруженное ядро 0 или одно ядро на всех, растёт задержка. ") +
+                Loc.T("Правило: видеокарта, мышь и остальное — каждое на своём физическом ядре, не на ядре 0. Эффект обычно небольшой — проверяйте замером «до/после» на вкладке «7. Замеры».") +
+                (Tweaks.ScoresKnown ? Loc.T(" Рекомендации учитывают «Тест по ядрам»: важным устройствам — самые быстрые ядра.") : Loc.T(" Сделайте «Тест по ядрам» (вкладка «2. Тесты») — тогда TuneKit подберёт для видеокарты и мыши самые быстрые ядра.")), btnRec);
             int nc = Math.Min(64, info.Threads);   // закрепление прерываний — только в группе процессоров 0
             var legend = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
-            legend.Children.Add(new TextBlock { Text = "Под каждым устройством — все потоки процессора:", Foreground = B("#8B93A1"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 4) });
-            foreach (var lg in new[] { new[] { "best", "★ рекомендуем" }, new[] { "good", "можно" }, new[] { "worse", "можно, но хуже" }, new[] { "bad", "нельзя" } })
+            legend.Children.Add(new TextBlock { Text = Loc.T("Под каждым устройством — все потоки процессора:"), Foreground = B("#8B93A1"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 4) });
+            foreach (var lg in new[] { new[] { "best", Loc.T("★ рекомендуем") }, new[] { "good", Loc.T("можно") }, new[] { "worse", Loc.T("можно, но хуже") }, new[] { "bad", Loc.T("нельзя") } })
             {
                 var ch = Chip(lg[1], lg[0], false); ch.Cursor = null; ch.Margin = new Thickness(0, 0, 8, 4); legend.Children.Add(ch);
             }
-            legend.Children.Add(new TextBlock { Text = "Нажмите на номер, чтобы выбрать.", Foreground = B("#8B93A1"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 4) });
+            legend.Children.Add(new TextBlock { Text = Loc.T("Нажмите на номер, чтобы выбрать."), Foreground = B("#8B93A1"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 4) });
             CardBody(card).Children.Add(legend);
             first = true;
             var irqRows = new List<TweakRow>();
@@ -438,10 +459,10 @@ namespace TuneKit
                 var combo = new ComboBox { Width = 270, Margin = new Thickness(0) };
                 for (int c = 0; c < nc; c++)
                 {
-                    string label = "CPU " + c + " · ядро " + info.CoreOfCpu(c);
-                    if (c == t.RecCpu) label += "   ★ рекомендуем";
-                    else if (info.CoreOfCpu(c) == 0) label += "   — занято Windows";
-                    else if (Tweaks.IsECore(info, c, maxEff)) label += "   — E-ядро (медленнее)";
+                    string label = "CPU " + c + Loc.T(" · ядро ") + info.CoreOfCpu(c);
+                    if (c == t.RecCpu) label += Loc.T("   ★ рекомендуем");
+                    else if (info.CoreOfCpu(c) == 0) label += Loc.T("   — занято Windows");
+                    else if (Tweaks.IsECore(info, c, maxEff)) label += Loc.T("   — E-ядро (медленнее)");
                     combo.Items.Add(label);
                 }
                 combo.SelectedIndex = Math.Max(0, Math.Min(t.Cpu, nc - 1));
@@ -449,7 +470,7 @@ namespace TuneKit
                 var right = new StackPanel { Width = 270 };
                 right.Children.Add(combo); right.Children.Add(hint);
                 string title = t.Title;
-                string detail = t.Current + (t.Device.Role == "USB" && !string.IsNullOrEmpty(t.Attached) ? "\nПодключено: " + t.Attached : "") + "\nСейчас: " + t.Now + ". " + t.Why;
+                string detail = t.Current + (t.Device.Role == "USB" && !string.IsNullOrEmpty(t.Attached) ? Loc.T("\nПодключено: ") + t.Attached : "") + Loc.T("\nСейчас: ") + t.Now + ". " + t.Why;
                 var rowGrid = Row(cb, title, detail, right, first);
                 var tx = rowGrid.Children.OfType<StackPanel>().First(x => Grid.GetColumn(x) == 1);
                 var chips = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
@@ -470,7 +491,7 @@ namespace TuneKit
                     r.Check.IsChecked = !same;
                 }
                 UpdateIrqHints(irqRows);
-                SetStatus("Выбраны рекомендуемые ядра. Нажмите «Применить отмеченное», затем перезагрузите ПК.");
+                SetStatus(Loc.T("Выбраны рекомендуемые ядра. Нажмите «Применить отмеченное», затем перезагрузите ПК."));
             };
             UpdateIrqHints(irqRows);
             PanelTweaks.Children.Add(card);
@@ -483,13 +504,13 @@ namespace TuneKit
             foreach (var r in rows)
             {
                 int c = r.Combo.SelectedIndex, core = info.CoreOfCpu(c);
-                var clash = rows.Where(o => o != r && o.Tweak.Key && (r.Tweak.Key || Tweaks.IrqRank(o.Tweak.Device) <= 1) && info.CoreOfCpu(o.Combo.SelectedIndex) == core).Select(o => o.Tweak.Device.Role == "GPU" ? "видеокарта" : o.Tweak.Device.Role == "NET" ? "сеть" : o.Tweak.Title).ToList();
+                var clash = rows.Where(o => o != r && o.Tweak.Key && (r.Tweak.Key || Tweaks.IrqRank(o.Tweak.Device) <= 1) && info.CoreOfCpu(o.Combo.SelectedIndex) == core).Select(o => o.Tweak.Device.Role == "GPU" ? Loc.T("видеокарта") : o.Tweak.Device.Role == "NET" ? Loc.T("сеть") : o.Tweak.Title).ToList();
                 string text; bool ok;
-                if (core == 0) { text = "⚠ Ядро 0 занято самой Windows — выберите другое."; ok = false; }
-                else if (clash.Count > 0) { text = "⚠ То же физическое ядро, что у: " + string.Join(", ", clash) + "."; ok = false; }
-                else if (Tweaks.IsECore(info, c, maxEff)) { text = "⚠ E-ядро медленнее — лучше P-ядро."; ok = false; }
-                else if (c == r.Tweak.RecCpu) { text = "✔ Рекомендуемое ядро."; ok = true; }
-                else { text = "✔ Подходит (рекомендуем CPU " + r.Tweak.RecCpu + ")."; ok = true; }
+                if (core == 0) { text = Loc.T("⚠ Ядро 0 занято самой Windows — выберите другое."); ok = false; }
+                else if (clash.Count > 0) { text = Loc.T("⚠ То же физическое ядро, что у: ") + string.Join(", ", clash) + "."; ok = false; }
+                else if (Tweaks.IsECore(info, c, maxEff)) { text = Loc.T("⚠ E-ядро медленнее — лучше P-ядро."); ok = false; }
+                else if (c == r.Tweak.RecCpu) { text = Loc.T("✔ Рекомендуемое ядро."); ok = true; }
+                else { text = Loc.T("✔ Подходит (рекомендуем CPU ") + r.Tweak.RecCpu + ")."; ok = true; }
                 r.Hint.Text = text; r.Hint.Foreground = B(ok ? "#4ADE80" : "#FBBF24");
 
                 // все потоки: можно / хуже / нельзя — с причиной
@@ -499,24 +520,24 @@ namespace TuneKit
                 for (int x = 0; x < r.Combo.Items.Count; x++)
                 {
                     int xc = info.CoreOfCpu(x);
-                    var owners = rows.Where(o => o != r && o.Tweak.Key && (r.Tweak.Key || Tweaks.IrqRank(o.Tweak.Device) <= 1) && info.CoreOfCpu(o.Combo.SelectedIndex) == xc).Select(o => o.Tweak.Device.Role == "GPU" ? "видеокарта" : o.Tweak.Device.Role == "NET" ? "сеть" : o.Tweak.Device.Attached.Count > 0 ? "USB: " + o.Tweak.Device.Attached[0].Name : "USB").Distinct().ToList();
+                    var owners = rows.Where(o => o != r && o.Tweak.Key && (r.Tweak.Key || Tweaks.IrqRank(o.Tweak.Device) <= 1) && info.CoreOfCpu(o.Combo.SelectedIndex) == xc).Select(o => o.Tweak.Device.Role == "GPU" ? Loc.T("видеокарта") : o.Tweak.Device.Role == "NET" ? Loc.T("сеть") : o.Tweak.Device.Attached.Count > 0 ? "USB: " + o.Tweak.Device.Attached[0].Name : "USB").Distinct().ToList();
                     string kind, why;
-                    if (xc == 0) { kind = "bad"; why = "Нельзя: ядро 0 — на нём работает сама Windows."; bad.Add(new KeyValuePair<string, int>("Windows", x)); }
-                    else if (owners.Count > 0) { kind = "bad"; why = "Нельзя: это физическое ядро уже у: " + string.Join(", ", owners) + "."; bad.Add(new KeyValuePair<string, int>(string.Join(", ", owners), x)); }
-                    else if (Tweaks.IsECore(info, x, maxEff)) { kind = "worse"; why = "Можно, но хуже: E-ядро медленнее P-ядер."; worse.Add(x); }
-                    else if (r.Tweak.Key && rows.Any(o => o != r && !o.Tweak.Key && info.CoreOfCpu(o.Combo.SelectedIndex) == xc)) { kind = "worse"; why = "Можно, но хуже: на этом ядре неважное устройство (" + string.Join(", ", rows.Where(o => o != r && !o.Tweak.Key && info.CoreOfCpu(o.Combo.SelectedIndex) == xc).Select(o => o.Tweak.Title)) + ")."; worse.Add(x); }
-                    else if (x == r.Tweak.RecCpu) { kind = "best"; why = "Рекомендуем: свободное быстрое ядро " + xc + "."; good.Add(x); }
-                    else if (first.Contains(x)) { kind = "good"; why = "Можно: свободное ядро " + xc + ", первый поток."; good.Add(x); }
-                    else { int f = first.FirstOrDefault(y => info.CoreOfCpu(y) == xc); kind = "worse"; why = "Можно, но хуже: второй поток ядра " + xc + " (делит ядро с CPU " + f + "). Лучше CPU " + f + "."; worse.Add(x); }
+                    if (xc == 0) { kind = "bad"; why = Loc.T("Нельзя: ядро 0 — на нём работает сама Windows."); bad.Add(new KeyValuePair<string, int>("Windows", x)); }
+                    else if (owners.Count > 0) { kind = "bad"; why = Loc.T("Нельзя: это физическое ядро уже у: ") + string.Join(", ", owners) + "."; bad.Add(new KeyValuePair<string, int>(string.Join(", ", owners), x)); }
+                    else if (Tweaks.IsECore(info, x, maxEff)) { kind = "worse"; why = Loc.T("Можно, но хуже: E-ядро медленнее P-ядер."); worse.Add(x); }
+                    else if (r.Tweak.Key && rows.Any(o => o != r && !o.Tweak.Key && info.CoreOfCpu(o.Combo.SelectedIndex) == xc)) { kind = "worse"; why = Loc.T("Можно, но хуже: на этом ядре неважное устройство (") + string.Join(", ", rows.Where(o => o != r && !o.Tweak.Key && info.CoreOfCpu(o.Combo.SelectedIndex) == xc).Select(o => o.Tweak.Title)) + ")."; worse.Add(x); }
+                    else if (x == r.Tweak.RecCpu) { kind = "best"; why = Loc.T("Рекомендуем: свободное быстрое ядро ") + xc + "."; good.Add(x); }
+                    else if (first.Contains(x)) { kind = "good"; why = Loc.T("Можно: свободное ядро ") + xc + Loc.T(", первый поток."); good.Add(x); }
+                    else { int f = first.FirstOrDefault(y => info.CoreOfCpu(y) == xc); kind = "worse"; why = Loc.T("Можно, но хуже: второй поток ядра ") + xc + Loc.T(" (делит ядро с CPU ") + f + Loc.T("). Лучше CPU ") + f + "."; worse.Add(x); }
                     var chip = Chip((kind == "best" ? "★" : "") + x, kind, x == c);
-                    chip.ToolTip = "CPU " + x + " · ядро " + xc + "\n" + why;
+                    chip.ToolTip = "CPU " + x + Loc.T(" · ядро ") + xc + "\n" + why;
                     int pick = x;
                     chip.MouseLeftButtonUp += (s, e) => r.Combo.SelectedIndex = pick;
                     r.Chips.Children.Add(chip);
                 }
-                r.Allowed.Text = "Можно: CPU " + (good.Count > 0 ? string.Join(", ", good) : "—") +
-                    (worse.Count > 0 ? "   ·   хуже: " + string.Join(", ", worse) : "") +
-                    (bad.Count > 0 ? "   ·   нельзя: " + string.Join("; ", bad.GroupBy(b => b.Key).Select(g => string.Join(", ", g.Select(b => b.Value)) + " (" + g.Key + ")")) : "");
+                r.Allowed.Text = Loc.T("Можно: CPU ") + (good.Count > 0 ? string.Join(", ", good) : "—") +
+                    (worse.Count > 0 ? Loc.T("   ·   хуже: ") + string.Join(", ", worse) : "") +
+                    (bad.Count > 0 ? Loc.T("   ·   нельзя: ") + string.Join("; ", bad.GroupBy(b => b.Key).Select(g => string.Join(", ", g.Select(b => b.Value)) + " (" + g.Key + ")")) : "");
             }
         }
 
@@ -551,25 +572,25 @@ namespace TuneKit
                 else lines.Add("• " + t.Title);
                 sel.Add(t);
             }
-            if (sel.Count == 0) { SetStatus("Ничего не отмечено."); return; }
+            if (sel.Count == 0) { SetStatus(Loc.T("Ничего не отмечено.")); return; }
             var irq = sel.Where(x => x.Kind == "irq").ToList();
             var warn = new List<string>();
-            if (irq.Any(x => x.Cpu == 0)) warn.Add("Выбран CPU 0 — он загружен системой.");
+            if (irq.Any(x => x.Cpu == 0)) warn.Add(Loc.T("Выбран CPU 0 — он загружен системой."));
             var gg = irq.FirstOrDefault(x => x.Device != null && x.Device.Role == "GPU"); var uu = irq.FirstOrDefault(x => x.Device != null && x.Device.Role == "USB");
-            if (gg != null && uu != null && info.CoreOfCpu(gg.Cpu) == info.CoreOfCpu(uu.Cpu)) warn.Add("Видеокарта и USB на одном физическом ядре.");
-            string q = "Будет изменено:\n" + string.Join("\n", lines) + "\n\n" + (warn.Count > 0 ? "Внимание: " + string.Join(" ", warn) + "\n\n" : "") + "Перед этим создаётся точка восстановления и резервная копия. Продолжить?";
+            if (gg != null && uu != null && info.CoreOfCpu(gg.Cpu) == info.CoreOfCpu(uu.Cpu)) warn.Add(Loc.T("Видеокарта и USB на одном физическом ядре."));
+            string q = Loc.T("Будет изменено:\n") + string.Join("\n", lines) + "\n\n" + (warn.Count > 0 ? Loc.T("Внимание: ") + string.Join(" ", warn) + "\n\n" : "") + Loc.T("Перед этим создаётся точка восстановления и резервная копия. Продолжить?");
             if (!Ask(q)) return;
-            Cursor = Cursors.Wait; SetStatus("Применяю…");
+            Cursor = Cursors.Wait; SetStatus(Loc.T("Применяю…"));
             TxtApply.Visibility = Visibility.Visible;
-            try { lastApply = Tweaks.Apply(sel); TxtApply.Text = lastApply; SetStatus("Применено. Перезагрузите ПК."); }
-            catch (Exception ex) { TxtApply.Text = "Ошибка: " + ex.Message; SetStatus("Ошибка: " + ex.Message); }
+            try { lastApply = Tweaks.Apply(sel); TxtApply.Text = lastApply; SetStatus(Loc.T("Применено. Перезагрузите ПК.")); }
+            catch (Exception ex) { TxtApply.Text = Loc.T("Ошибка: ") + ex.Message; SetStatus(Loc.T("Ошибка: ") + ex.Message); }
             finally { Cursor = null; }
         }
 
         // ================================================================ 5. Оптимизация
         void UpdateOptCount()
         {
-            TxtOptCount.Text = "  отмечено: " + optRows.Count(r => r.Check.IsChecked == true) + ",  уже сделано: " + optRows.Count(r => r.Item.Done) + ",  всего пунктов: " + optRows.Count;
+            TxtOptCount.Text = Loc.T("  отмечено: ") + optRows.Count(r => r.Check.IsChecked == true) + Loc.T(",  уже сделано: ") + optRows.Count(r => r.Item.Done) + Loc.T(",  всего пунктов: ") + optRows.Count;
         }
 
         void BuildOptPanel(List<OptItem> items)
@@ -579,19 +600,19 @@ namespace TuneKit
             foreach (var grp in items.GroupBy(t => t.Group))
             {
                 int done = grp.Count(t => t.Done), all = grp.Count();
-                var card = Card(grp.Key, null, Pill(done == all ? "✔ всё сделано" : "сделано " + done + " из " + all, done == all));
+                var card = Card(Loc.T(grp.Key), null, Pill(done == all ? Loc.T("✔ всё сделано") : Loc.T("сделано ") + done + Loc.T(" из ") + all, done == all));
                 bool first = true;
                 foreach (var t in grp)
                 {
                     string key = Settings.ChoiceKey("opt", t.Title);
                     var cb = new CheckBox { IsChecked = settings.Initial(key, t.Default), Tag = key };
                     UIElement right;
-                    if (t.Done) { cb.IsChecked = false; cb.IsEnabled = false; cb.Visibility = Visibility.Hidden; right = Pill("✔ сделано", true); }
+                    if (t.Done) { cb.IsChecked = false; cb.IsEnabled = false; cb.Visibility = Visibility.Hidden; right = Pill(Loc.T("✔ сделано"), true); }
                     else if (!string.IsNullOrEmpty(t.Status))
                     {
-                        right = Pill(t.Status.Length <= 28 ? t.Status : "● не сделано", false);
+                        right = Pill(t.Status.Length <= 28 ? t.Status : Loc.T("● не сделано"), false);
                         if (t.Status.Length > 28) ((Border)right).ToolTip = t.Status;
-                        if (t.Pending != null && t.Pending.Count > 0) ((Border)right).ToolTip = "Ещё не совпадает с нужным:\n" + string.Join("\n", t.Pending.Take(25));
+                        if (t.Pending != null && t.Pending.Count > 0) ((Border)right).ToolTip = Loc.T("Ещё не совпадает с нужным:\n") + string.Join("\n", t.Pending.Take(25));
                     }
                     else right = null;
                     cb.Click += (s, e) => { settings.Choices[(string)cb.Tag] = cb.IsChecked == true; settings.Save(); UpdateOptCount(); };
@@ -607,23 +628,25 @@ namespace TuneKit
         void BuildInfoPanel(string text, List<Rec> recs)
         {
             PanelInfo.Children.Clear(); PanelRec.Children.Clear();
-            var card = Card("Ваш компьютер", null);
+            var card = Card(Loc.T("Ваш компьютер"), null);
             bool first = true, skipSection = false; Grid cur = null; StackPanel vals = null;
             foreach (string raw in text.Replace("\r", "").Split('\n'))
             {
                 if (raw.Trim().Length == 0) continue;
                 bool cont = raw.StartsWith(" ");
-                string label = cont ? "" : (raw.Length > 12 ? raw.Substring(0, 12) : raw).Trim();
-                string val = cont ? raw.Trim() : (raw.Length > 12 ? raw.Substring(12).Trim() : "");
-                if (!cont && Regex.IsMatch(label, @"[a-zа-яё]") && raw.Contains(":"))
+                // заголовок и значение разделены двумя и более пробелами (длина заголовка зависит от языка)
+                var lm = cont ? null : Regex.Match(raw, @"^(\S.*?)\s{2,}(\S.*)$");
+                string label = cont ? "" : lm.Success ? lm.Groups[1].Value.Trim() : raw.Trim();
+                string val = cont ? raw.Trim() : lm.Success ? lm.Groups[2].Value.Trim() : "";
+                if (!cont && Regex.IsMatch(label, @"\p{Ll}") && raw.Contains(":"))
                 {   // строки вида «СОБЫТИЯ за 7 дней: …», «Последняя загрузка: …»
                     int k = raw.IndexOf(':'); label = raw.Substring(0, k).Trim(); val = raw.Substring(k + 1).Trim();
                 }
-                if (!cont) skipSection = label == "ПРЕРЫВАНИЯ";
+                if (!cont) skipSection = label == Loc.T("ПРЕРЫВАНИЯ");
                 if (skipSection)
                 {   // прерывания подробно — на вкладке «4. Настройка Windows», здесь только ссылка
                     if (cont) continue;
-                    val = "Какое ядро обслуживает видеокарту, USB и сеть — на вкладке «4. Настройка Windows».";
+                    val = Loc.T("Какое ядро обслуживает видеокарту, USB и сеть — на вкладке «4. Настройка Windows».");
                 }
                 if (!cont || cur == null)
                 {
@@ -632,7 +655,7 @@ namespace TuneKit
                     cur.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                     var line = new Border { BorderBrush = B("#232833"), BorderThickness = new Thickness(0, first ? 0 : 1, 0, 0) };
                     Grid.SetColumnSpan(line, 2); cur.Children.Add(line);
-                    string nice = label.Length > 0 ? label.Substring(0, 1).ToUpperInvariant() + label.Substring(1).ToLowerInvariant() : "";
+                    string nice = label.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(label, "^[A-Z]{2,4}$") ? label.Substring(0, 1).ToUpperInvariant() + label.Substring(1).ToLowerInvariant() : label;   // GPU/CPU оставляем заглавными
                     cur.Children.Add(new TextBlock { Text = nice, Foreground = B("#8B93A1"), FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 9, 10, 9) });
                     vals = new StackPanel { Margin = new Thickness(0, 8, 0, 8) };
                     Grid.SetColumn(vals, 1); cur.Children.Add(vals);
@@ -645,7 +668,7 @@ namespace TuneKit
             }
             PanelInfo.Children.Add(card);
             int bad = recs.Count(r => r.Level == "bad" || r.Level == "warn");
-            var rc = Card("Что исправить", bad == 0 ? "Серьёзных проблем не найдено." : "Найдено пунктов, которые стоит исправить: " + bad + ".");
+            var rc = Card(Loc.T("Что исправить"), bad == 0 ? Loc.T("Серьёзных проблем не найдено.") : Loc.T("Найдено пунктов, которые стоит исправить: ") + bad + ".");
             first = true;
             foreach (var r in recs)
             {
@@ -668,31 +691,31 @@ namespace TuneKit
             {
                 var lines = b.Split('\n').ToList();
                 string head = lines[0].Trim(), sub = null;
-                if (head.StartsWith("ИНСТРУКЦИЯ ПО BIOS"))
+                if (head.StartsWith(Loc.T("ИНСТРУКЦИЯ ПО BIOS")))
                 {
-                    head = head.Replace("ИНСТРУКЦИЯ ПО BIOS — ", "Ваша плата: ");
+                    head = head.Replace(Loc.T("ИНСТРУКЦИЯ ПО BIOS") + " — ", Loc.T("Ваша плата: "));
                     sub = string.Join(" ", lines.Skip(1).Select(x => x.Trim()));
                     lines = new List<string>();
                 }
                 else
                 {
-                    if (head == head.ToUpperInvariant() && !head.StartsWith("ШАГ")) head = head.Substring(0, 1) + head.Substring(1).ToLowerInvariant();
+                    if (head == head.ToUpperInvariant() && !head.StartsWith(Loc.T("ШАГ"))) head = head.Substring(0, 1) + head.Substring(1).ToLowerInvariant();
                     lines = lines.Skip(1).ToList();
                 }
                 bool done = lines.Count > 0 && lines.All(x => x.Trim().StartsWith("✔"));
-                var card = Card(head, sub, done ? Pill("✔ уже сделано", true) : null);
+                var card = Card(head, sub, done ? Pill(Loc.T("✔ уже сделано"), true) : null);
                 var body = CardBody(card);
                 foreach (string raw in lines)
                 {
                     string t = raw.TrimEnd();
                     if (t.Trim().Length == 0) continue;
                     if (done) { body.Children.Add(new TextBlock { Text = t.Trim().TrimStart('✔').Trim(), Foreground = B("#8B93A1"), FontSize = 12.5, Margin = new Thickness(0, 0, 0, 6), TextWrapping = TextWrapping.Wrap }); continue; }
-                    if (t.StartsWith("Путь:"))
+                    if (t.StartsWith(Loc.T("Путь:")))
                     {
                         body.Children.Add(new Border
                         {
                             Background = B("#14213A"), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 2, 0, 8),
-                            Child = new TextBlock { Text = "📍 " + t.Substring(5).Trim(), Foreground = B("#93C5FD"), FontSize = 12.5, TextWrapping = TextWrapping.Wrap }
+                            Child = new TextBlock { Text = "📍 " + t.Substring(Loc.T("Путь:").Length).Trim(), Foreground = B("#93C5FD"), FontSize = 12.5, TextWrapping = TextWrapping.Wrap }
                         });
                     }
                     else if (t.StartsWith("  ") && t.Contains("="))
@@ -715,45 +738,45 @@ namespace TuneKit
         void ApplyOpt()
         {
             if (info == null) { Scan(); return; }
-            if (optJob != null) { SetStatus("Фоновое задание ещё идёт."); return; }
+            if (optJob != null) { SetStatus(Loc.T("Фоновое задание ещё идёт.")); return; }
             var sel = optRows.Where(r => r.Check.IsChecked == true).Select(r => r.Item).ToList();
-            if (sel.Count == 0) { SetStatus("Ничего не отмечено."); return; }
+            if (sel.Count == 0) { SetStatus(Loc.T("Ничего не отмечено.")); return; }
             var quick = sel.Where(t => t.Apply != null).ToList(); var job = sel.Where(t => t.Job != null).ToList();
             var irr = sel.Where(t => t.Irreversible && t.Job != "SFC" && t.Job != "DISM").ToList();
             string groups = string.Join("\n", sel.GroupBy(t => t.Group).Select(x => "• " + x.Key + ": " + x.Count()));
-            string q = "Будет выполнено пунктов: " + sel.Count + "\n" + groups + "\n\n"
-                + (irr.Count > 0 ? "Без возможности отката (очистка/удаление): " + irr.Count + ".\n" : "")
-                + (job.Count > 0 ? "В фоне: " + job.Count + " (SFC/DISM/очистка могут идти 20–60 минут).\n" : "")
-                + "\nПеред этим создаётся точка восстановления и резервная копия настроек. Продолжить?";
-            if (!Ask(q, "TuneKit — оптимизация")) return;
-            Cursor = Cursors.Wait; SetStatus("Оптимизация: точка восстановления…");
+            string q = Loc.T("Будет выполнено пунктов: ") + sel.Count + "\n" + groups + "\n\n"
+                + (irr.Count > 0 ? Loc.T("Без возможности отката (очистка/удаление): ") + irr.Count + ".\n" : "")
+                + (job.Count > 0 ? Loc.T("В фоне: ") + job.Count + Loc.T(" (SFC/DISM/очистка могут идти 20–60 минут).\n") : "")
+                + Loc.T("\nПеред этим создаётся точка восстановления и резервная копия настроек. Продолжить?");
+            if (!Ask(q, Loc.T("TuneKit — оптимизация"))) return;
+            Cursor = Cursors.Wait; SetStatus(Loc.T("Оптимизация: точка восстановления…"));
             TxtOpt.Visibility = Visibility.Visible; TxtOpt.Clear();
             try
             {
                 var c = new ChangeSet();
-                TxtOpt.AppendText(c.RestorePoint("оптимизация Windows") + "\r\n");
+                TxtOpt.AppendText(c.RestorePoint(Loc.T("оптимизация Windows")) + "\r\n");
                 if (quick.Count > 0)
                 {
-                    SetStatus("Оптимизация: применяю " + quick.Count + " пунктов…");
+                    SetStatus(Loc.T("Оптимизация: применяю ") + quick.Count + Loc.T(" пунктов…"));
                     TxtOpt.AppendText(string.Join("\r\n", Optimize.ApplyQuick(quick, c)) + "\r\n");
-                    TxtOpt.AppendText("Резервная копия: " + c.Save() + "\r\n");
+                    TxtOpt.AppendText(Loc.T("Резервная копия: ") + c.Save() + "\r\n");
                 }
             }
-            catch (Exception ex) { TxtOpt.AppendText("Ошибка: " + ex.Message + "\r\n"); }
+            catch (Exception ex) { TxtOpt.AppendText(Loc.T("Ошибка: ") + ex.Message + "\r\n"); }
             lastApply = TxtOpt.Text;
             Cursor = null;
             if (job.Count > 0)
             {
                 optLog = System.IO.Path.Combine(Util.DataDir, "optimize-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
-                TxtOpt.AppendText("--- Фоновое задание (лог: " + optLog + ") ---\r\n");
+                TxtOpt.AppendText(Loc.T("--- Фоновое задание (лог: ") + optLog + ") ---\r\n");
                 optJobStart = DateTime.Now;
                 var keys = job.Select(t => t.Job).ToList();
                 string logFile = optLog;
                 optJob = Optimize.RunJob(keys, s => { optQueue.Enqueue(s); try { File.AppendAllText(logFile, s + "\r\n", Encoding.UTF8); } catch { } }, () => { });
                 BtnOptApply.IsEnabled = false;
-                SetStatus("Оптимизация применена; идёт фоновое задание (проверка/очистка). Окно можно не закрывать.");
+                SetStatus(Loc.T("Оптимизация применена; идёт фоновое задание (проверка/очистка). Окно можно не закрывать."));
             }
-            else SetStatus("Оптимизация применена. Перезагрузите ПК.");
+            else SetStatus(Loc.T("Оптимизация применена. Перезагрузите ПК."));
         }
 
         void OptTick()
@@ -765,12 +788,12 @@ namespace TuneKit
             var el = DateTime.Now - optJobStart;
             if (!optJob.IsAlive && optQueue.IsEmpty)
             {
-                TxtOptJob.Text = "Фоновое задание завершено за " + (int)el.TotalMinutes + " мин.";
+                TxtOptJob.Text = Loc.T("Фоновое задание завершено за ") + (int)el.TotalMinutes + Loc.T(" мин.");
                 try { lastOptJob = File.ReadAllText(optLog, Encoding.UTF8); } catch { }
                 optJob = null; BtnOptApply.IsEnabled = true;
-                SetStatus("Оптимизация: фоновое задание завершено. Перезагрузите ПК, затем «Сканировать».");
+                SetStatus(Loc.T("Оптимизация: фоновое задание завершено. Перезагрузите ПК, затем «Сканировать»."));
             }
-            else TxtOptJob.Text = "Идёт фоновое задание: " + el.ToString(@"mm\:ss");
+            else TxtOptJob.Text = Loc.T("Идёт фоновое задание: ") + el.ToString(@"mm\:ss");
         }
 
         // ================================================================ 2. Тесты
@@ -782,8 +805,8 @@ namespace TuneKit
 
         bool TestBlocked()
         {
-            if (info == null) { SetStatus("Сначала дождитесь окончания сканирования."); if (!scanning) Scan(); return true; }
-            if (bench != null && bench.Running) { Say("Сейчас идёт замер на вкладке «7. Замеры» — дождитесь его окончания."); return true; }
+            if (info == null) { SetStatus(Loc.T("Сначала дождитесь окончания сканирования.")); if (!scanning) Scan(); return true; }
+            if (bench != null && bench.Running) { Say(Loc.T("Сейчас идёт замер на вкладке «7. Замеры» — дождитесь его окончания.")); return true; }
             return false;
         }
 
@@ -792,9 +815,9 @@ namespace TuneKit
             if (TestBlocked()) return;
             double min = ComboValue(CmbCpuMin);
             testStart = DateTime.Now; mhz = null;
-            AddTestLog("=== Тест всех ядер, " + min + " мин — " + DateTime.Now.ToString("dd.MM HH:mm") + " ===\r\n");
+            AddTestLog(Loc.T("=== Тест всех ядер, ") + min + Loc.T(" мин — ") + DateTime.Now.ToString("dd.MM HH:mm") + " ===\r\n");
             cpu.StartAll(min); activeTest = "cpu"; SetTestButtons(true);
-            SetStatus("Идёт тест всех ядер. Следите за температурой на вкладке «Датчики». Не запускайте игры.");
+            SetStatus(Loc.T("Идёт тест всех ядер. Следите за температурой на вкладке «Датчики». Не запускайте игры."));
         }
 
         void StartCpuCore()
@@ -803,9 +826,9 @@ namespace TuneKit
             double sec = ComboValue(CmbCoreSec); int loops = (int)ComboValue(CmbCoreLoops);
             int[] cpus = info.CoreFirstCpus();
             testStart = DateTime.Now; mhz = null;
-            AddTestLog("=== Тест по ядрам: " + cpus.Length + " ядер × " + sec + " с × " + loops + " — " + DateTime.Now.ToString("dd.MM HH:mm") + " ===\r\n");
+            AddTestLog(Loc.T("=== Тест по ядрам: ") + cpus.Length + Loc.T(" ядер × ") + sec + Loc.T(" с × ") + loops + " — " + DateTime.Now.ToString("dd.MM HH:mm") + " ===\r\n");
             cpu.StartPerCore(cpus, sec, loops); activeTest = "cpu"; SetTestButtons(true);
-            SetStatus("Идёт тест по ядрам: одно ядро под нагрузкой, оно бустит на максимум — так ловится нестабильный Curve Optimizer.");
+            SetStatus(Loc.T("Идёт тест по ядрам: одно ядро под нагрузкой, оно бустит на максимум — так ловится нестабильный Curve Optimizer."));
         }
 
         void StartMem()
@@ -814,12 +837,12 @@ namespace TuneKit
             double freeMB = 0;
             try { freeMB = Util.L(Util.Wmi("SELECT FreePhysicalMemory FROM Win32_OperatingSystem")[0], "FreePhysicalMemory") / 1024.0; } catch { }
             long mb = (long)(freeMB * ComboValue(CmbMemPct) / 100);
-            if (mb < 256) { SetStatus("Слишком мало свободной памяти для теста — закройте программы."); return; }
+            if (mb < 256) { SetStatus(Loc.T("Слишком мало свободной памяти для теста — закройте программы.")); return; }
             int passes = (int)ComboValue(CmbMemPass);
             testStart = DateTime.Now;
-            AddTestLog("=== Тест памяти: " + mb + " МБ, проходов " + passes + " — " + DateTime.Now.ToString("dd.MM HH:mm") + " ===\r\n");
+            AddTestLog(Loc.T("=== Тест памяти: ") + mb + Loc.T(" МБ, проходов ") + passes + " — " + DateTime.Now.ToString("dd.MM HH:mm") + " ===\r\n");
             mem.Start(mb, passes); activeTest = "mem"; SetTestButtons(true);
-            SetStatus("Идёт тест памяти. Закройте браузер и игры.");
+            SetStatus(Loc.T("Идёт тест памяти. Закройте браузер и игры."));
         }
 
         int? CpuMHz(string instance)
@@ -842,36 +865,36 @@ namespace TuneKit
                 AddTestLog(cpu.TakeLog());
                 Prog.Value = cpu.Progress;
                 int left = Math.Max(0, (int)(cpu.DurationSec * (1 - cpu.Progress)));
-                string cur = cpu.Mode == "core" && cpu.CurrentCpu >= 0 ? "сейчас " + info.FormatCpu(cpu.CurrentCpu) + ", " : "";
+                string cur = cpu.Mode == "core" && cpu.CurrentCpu >= 0 ? Loc.T("сейчас ") + info.FormatCpu(cpu.CurrentCpu) + ", " : "";
                 if ((DateTime.Now - lastMhzAt).TotalSeconds >= 4 && info.BaseMHz > 0)
                 {
                     mhz = CpuMHz(cpu.Mode == "core" && cpu.CurrentCpu >= 0 ? "0," + cpu.CurrentCpu : "_Total"); lastMhzAt = DateTime.Now;
                 }
-                TxtLive.Text = cur + "ошибок: " + cpu.Errors + ", осталось ~" + (left / 60) + ":" + (left % 60).ToString("D2") + (mhz.HasValue ? ", ≈" + mhz + " МГц" : "");
+                TxtLive.Text = cur + Loc.T("ошибок: ") + cpu.Errors + Loc.T(", осталось ~") + (left / 60) + ":" + (left % 60).ToString("D2") + (mhz.HasValue ? ", ≈" + mhz + Loc.T(" МГц") : "");
                 if (!cpu.Running)
                 {
                     AddTestLog(cpu.TakeLog());
                     AddTestLog(CpuSummary() + "\r\n\r\n");
                     activeTest = null; SetTestButtons(false);
                     if (cpu.Mode == "core" && info != null) BuildTweaksPanel();
-                    SetStatus("Тест ЦП завершён.");
+                    SetStatus(Loc.T("Тест ЦП завершён."));
                 }
             }
             else if (activeTest == "mem")
             {
                 AddTestLog(mem.TakeLog());
                 Prog.Value = mem.Progress;
-                TxtLive.Text = mem.Phase + ", " + mem.AllocatedMB + " МБ, ошибок: " + mem.Errors;
+                TxtLive.Text = mem.Phase + ", " + mem.AllocatedMB + Loc.T(" МБ, ошибок: ") + mem.Errors;
                 if (!mem.Running)
                 {
                     AddTestLog(mem.TakeLog());
                     int wh = WheaSince(testStart);
-                    string v = mem.Errors > 0 || wh > 0 ? "НЕСТАБИЛЬНО: ошибок " + mem.Errors + ", WHEA " + wh + ". Ослабьте последнее изменение таймингов/частоты памяти или FCLK."
-                             : mem.StopRequested ? "Тест остановлен досрочно."
-                             : "Ошибок нет. Это быстрая проверка — перед окончательным выводом прогоните TestMem5 (вкладка «3. Память»).";
-                    AddTestLog("ИТОГ памяти: " + mem.AllocatedMB + " МБ, проходов " + mem.Passes + ". " + v + "\r\n\r\n");
+                    string v = mem.Errors > 0 || wh > 0 ? Loc.T("НЕСТАБИЛЬНО: ошибок ") + mem.Errors + ", WHEA " + wh + Loc.T(". Ослабьте последнее изменение таймингов/частоты памяти или FCLK.")
+                             : mem.StopRequested ? Loc.T("Тест остановлен досрочно.")
+                             : Loc.T("Ошибок нет. Это быстрая проверка — перед окончательным выводом прогоните TestMem5 (вкладка «3. Память»).");
+                    AddTestLog(Loc.T("ИТОГ памяти: ") + mem.AllocatedMB + Loc.T(" МБ, проходов ") + mem.Passes + ". " + v + "\r\n\r\n");
                     activeTest = null; SetTestButtons(false);
-                    SetStatus("Тест памяти завершён.");
+                    SetStatus(Loc.T("Тест памяти завершён."));
                 }
             }
         }
@@ -881,7 +904,7 @@ namespace TuneKit
             var L = new List<string>();
             int wh = WheaSince(testStart);
             double dur = Math.Round((cpu.Ended - cpu.Started).TotalMinutes, 1);
-            L.Add("ИТОГ: " + (cpu.Mode == "all" ? "все ядра" : "по одному ядру") + ", " + dur.ToString(Ru) + " мин, ошибок вычислений: " + cpu.Errors + ", новых WHEA: " + wh);
+            L.Add(Loc.T("ИТОГ: ") + (cpu.Mode == "all" ? Loc.T("все ядра") : Loc.T("по одному ядру")) + ", " + dur.ToString(Ru) + Loc.T(" мин, ошибок вычислений: ") + cpu.Errors + Loc.T(", новых WHEA: ") + wh);
             if (cpu.Mode == "core")
             {
                 Tweaks.CoreScores.Clear();
@@ -889,42 +912,42 @@ namespace TuneKit
                 {
                     int c = cpu.CpuList[k], core = info.CoreOfCpu(c);
                     Tweaks.CoreScores[core] = cpu.Score[k];
-                    L.Add(string.Format(Ru, "  ядро {0} (CPU {1}): {2:F2} расч./с, ошибок {3}", core, c, cpu.Score[k], c < cpu.ErrorsPerCpu.Length ? cpu.ErrorsPerCpu[c] : 0));
+                    L.Add(string.Format(Ru, Loc.T("  ядро {0} (CPU {1}): {2:F2} расч./с, ошибок {3}"), core, c, cpu.Score[k], c < cpu.ErrorsPerCpu.Length ? cpu.ErrorsPerCpu[c] : 0));
                 }
             }
             if (cpu.Errors > 0 || wh > 0)
             {
                 var bad = new List<string>();
-                for (int k = 0; k < cpu.ErrorsPerCpu.Length; k++) if (cpu.ErrorsPerCpu[k] > 0) bad.Add("ядро " + info.CoreOfCpu(k) + " (CPU " + k + ")");
+                for (int k = 0; k < cpu.ErrorsPerCpu.Length; k++) if (cpu.ErrorsPerCpu[k] > 0) bad.Add(Loc.T("ядро ") + info.CoreOfCpu(k) + " (CPU " + k + ")");
                 string adv = info.IsAmd
-                    ? "Если включён Curve Optimizer — ослабьте его (для этих ядер на 3–5 ближе к нулю) и повторите. Если CO не трогали — проверьте охлаждение и сбросьте разгон."
-                    : "Если процессор разогнан или с андервольтом — верните настройки по умолчанию и повторите. Если нет — проверьте охлаждение и обновите BIOS.";
-                L.Add("НЕСТАБИЛЬНО" + (bad.Count > 0 ? ": " + string.Join(", ", bad) : "") + ". " + adv);
+                    ? Loc.T("Если включён Curve Optimizer — ослабьте его (для этих ядер на 3–5 ближе к нулю) и повторите. Если CO не трогали — проверьте охлаждение и сбросьте разгон.")
+                    : Loc.T("Если процессор разогнан или с андервольтом — верните настройки по умолчанию и повторите. Если нет — проверьте охлаждение и обновите BIOS.");
+                L.Add(Loc.T("НЕСТАБИЛЬНО") + (bad.Count > 0 ? ": " + string.Join(", ", bad) : "") + ". " + adv);
             }
-            else if (cpu.StopRequested) L.Add("Тест остановлен досрочно — результат неполный.");
-            else L.Add("Стабильно на этом тесте." + (info.IsAmd ? " Для окончательной проверки Curve Optimizer запустите CoreCycler на ночь (6–8 ч)." : ""));
+            else if (cpu.StopRequested) L.Add(Loc.T("Тест остановлен досрочно — результат неполный."));
+            else L.Add(Loc.T("Стабильно на этом тесте.") + (info.IsAmd ? Loc.T(" Для окончательной проверки Curve Optimizer запустите CoreCycler на ночь (6–8 ч).") : ""));
             return string.Join("\r\n", L);
         }
 
         void OpenSession()
         {
-            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Запись игровой сессии (*.csv)|*.csv", Title = "Выберите запись игровой сессии", InitialDirectory = Util.DataDir };
+            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = Loc.T("Запись игровой сессии (*.csv)|*.csv"), Title = Loc.T("Выберите запись игровой сессии"), InitialDirectory = Util.DataDir };
             if (dlg.ShowDialog(this) != true) return;
-            AnalyzeSession(dlg.FileName, "=== Игровая сессия ===");
+            AnalyzeSession(dlg.FileName, Loc.T("=== Игровая сессия ==="));
         }
 
         void AnalyzeSession(string file, string head)
         {
-            SetStatus("Анализ записи…");
+            SetStatus(Loc.T("Анализ записи…"));
             try
             {
                 lastCsv = SessionAnalyzer.Analyze(file, info);
                 AddTestLog(head + "\r\n" + lastCsv + "\r\n\r\n");
                 try { AddGameToLastMeasure(SessionAnalyzer.LastStats); } catch { }
                 Tabs.SelectedIndex = 2;
-                SetStatus("Сессия проанализирована — результат на вкладке «2. Тесты».");
+                SetStatus(Loc.T("Сессия проанализирована — результат на вкладке «2. Тесты»."));
             }
-            catch (Exception ex) { SetStatus("Не удалось прочитать запись: " + ex.Message); }
+            catch (Exception ex) { SetStatus(Loc.T("Не удалось прочитать запись: ") + ex.Message); }
         }
 
         // ================================================================ отчёт
@@ -933,22 +956,22 @@ namespace TuneKit
             Func<string, string> E = WebUtility.HtmlEncode;
             const string css = "body{font-family:Segoe UI,Arial,sans-serif;max-width:1000px;margin:24px auto;padding:0 16px;color:#222;line-height:1.45}h1{font-size:24px}h2{font-size:19px;margin-top:28px;border-bottom:1px solid #ddd;padding-bottom:4px}pre{background:#f6f6f4;padding:12px;border-radius:6px;white-space:pre-wrap;font-family:Consolas,monospace;font-size:13px}.bad{color:#b00020}.warn{color:#a15c00}.ok{color:#1b7f3b}li{margin-bottom:6px}";
             var sb = new StringBuilder();
-            sb.Append("<!DOCTYPE html><html lang='ru'><head><meta charset='utf-8'><title>TuneKit — отчёт</title><style>" + css + "</style></head><body>");
-            sb.Append("<h1>TuneKit — отчёт по ПК</h1><p>Сформирован " + DateTime.Now.ToString("dd.MM.yyyy HH:mm") + ". Версия TuneKit " + App.Version + ".</p>");
+            sb.Append(Loc.T("<!DOCTYPE html><html lang='ru'><head><meta charset='utf-8'><title>TuneKit — отчёт</title><style>") + css + "</style></head><body>");
+            sb.Append(Loc.T("<h1>TuneKit — отчёт по ПК</h1><p>Сформирован ") + DateTime.Now.ToString("dd.MM.yyyy HH:mm") + Loc.T(". Версия TuneKit ") + App.Version + ".</p>");
             if (info != null)
             {
-                sb.Append("<h2>Рекомендации</h2><ul>");
+                sb.Append(Loc.T("<h2>Рекомендации</h2><ul>"));
                 foreach (var r in Recommendations.For(info)) sb.Append("<li class='" + r.Level + "'><b>" + E(r.Title) + "</b><br>" + E(r.Detail) + "</li>");
-                sb.Append("</ul><h2>Система</h2><pre>" + E(info.Format()) + "</pre>");
+                sb.Append(Loc.T("</ul><h2>Система</h2><pre>") + E(info.Format()) + "</pre>");
             }
-            if (testLog.Length > 0) sb.Append("<h2>Тесты</h2><pre>" + E(testLog.ToString()) + "</pre>");
-            if (lastCsv != null) sb.Append("<h2>Анализ игровой сессии</h2><pre>" + E(lastCsv) + "</pre>");
-            if (lastApply != null) sb.Append("<h2>Изменения Windows</h2><pre>" + E(lastApply) + "</pre>");
-            if (lastOptJob != null) sb.Append("<h2>Проверка и очистка Windows</h2><pre>" + E(lastOptJob) + "</pre>");
-            string mt = Measures.Text(); if (mt != null) sb.Append("<h2>Замеры до / после</h2><pre>" + E(mt) + "</pre>");
-            if (info != null) sb.Append("<h2>Инструкция по BIOS</h2><pre>" + E(BiosGuide.Build(info)) + "</pre>");
+            if (testLog.Length > 0) sb.Append(Loc.T("<h2>Тесты</h2><pre>") + E(testLog.ToString()) + "</pre>");
+            if (lastCsv != null) sb.Append(Loc.T("<h2>Анализ игровой сессии</h2><pre>") + E(lastCsv) + "</pre>");
+            if (lastApply != null) sb.Append(Loc.T("<h2>Изменения Windows</h2><pre>") + E(lastApply) + "</pre>");
+            if (lastOptJob != null) sb.Append(Loc.T("<h2>Проверка и очистка Windows</h2><pre>") + E(lastOptJob) + "</pre>");
+            string mt = Measures.Text(); if (mt != null) sb.Append(Loc.T("<h2>Замеры до / после</h2><pre>") + E(mt) + "</pre>");
+            if (info != null) sb.Append(Loc.T("<h2>Инструкция по BIOS</h2><pre>") + E(BiosGuide.Build(info)) + "</pre>");
             sb.Append("</body></html>");
-            string f = System.IO.Path.Combine(Util.DataDir, "TuneKit-отчёт-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".html");
+            string f = System.IO.Path.Combine(Util.DataDir, Loc.T("TuneKit-отчёт-") + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".html");
             File.WriteAllText(f, sb.ToString(), new UTF8Encoding(true));
             return f;
         }
@@ -1062,15 +1085,15 @@ namespace TuneKit
             if (isAdmin)
             {
                 try { LhmSensors.Start(); SensorMonitor.External = LhmSensors.Provider(); }
-                catch (Exception ex) { lhmState = "датчики не запустились: " + ex.Message; }
+                catch (Exception ex) { lhmState = Loc.T("датчики не запустились: ") + ex.Message; }
             }
             mon.Start();
-            g["CpuLoad"] = NewGauge("Процессор", "%", 100, "#4F9DFF");
-            g["CpuTemp"] = NewGauge("Темп. процессора", "°C", 100, "#F59E0B");
-            g["CpuPow"] = NewGauge(isAmdCpu ? "Мощность ЦП (PPT)" : "Мощность ЦП", "Вт", 100, "#A78BFA");
-            g["GpuLoad"] = NewGauge("Видеокарта", "%", 100, "#34D399");
-            g["GpuTemp"] = NewGauge("Темп. видеокарты", "°C", 100, "#F472B6");
-            g["Ram"] = NewGauge("Память", "%", 100, "#22D3EE");
+            g["CpuLoad"] = NewGauge(Loc.T("Процессор"), "%", 100, "#4F9DFF");
+            g["CpuTemp"] = NewGauge(Loc.T("Темп. процессора"), "°C", 100, "#F59E0B");
+            g["CpuPow"] = NewGauge(isAmdCpu ? Loc.T("Мощность ЦП (PPT)") : Loc.T("Мощность ЦП"), Loc.T("Вт"), 100, "#A78BFA");
+            g["GpuLoad"] = NewGauge(Loc.T("Видеокарта"), "%", 100, "#34D399");
+            g["GpuTemp"] = NewGauge(Loc.T("Темп. видеокарты"), "°C", 100, "#F472B6");
+            g["Ram"] = NewGauge(Loc.T("Память"), "%", 100, "#22D3EE");
             g["CpuTemp"].Warn = 80; g["CpuTemp"].Hot = 90; g["GpuTemp"].Warn = 75; g["GpuTemp"].Hot = 85; g["Ram"].Warn = 85; g["Ram"].Hot = 95;
             chLoad = NewChart(ChartLoad, 0, 100, new[] { "#4F9DFF", "#34D399" });
             chTemp = NewChart(ChartTemp, 20, 100, new[] { "#F59E0B", "#F472B6" });
@@ -1093,12 +1116,12 @@ namespace TuneKit
                 var tag = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, FontSize = 10, Foreground = B("#FBBF24"), Text = " " };
                 int co = c < mon.CoreOf.Length ? mon.CoreOf[c] : -1;
                 var core = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, FontSize = 9.5, Foreground = B("#6B7280"),
-                    Text = co >= 0 ? (mon.Hybrid ? (c < mon.EffClass.Length && mon.EffClass[c] == maxEff ? "P" : "E") : "яд.") + co : "" };
+                    Text = co >= 0 ? (mon.Hybrid ? (c < mon.EffClass.Length && mon.EffClass[c] == maxEff ? "P" : "E") : Loc.T("яд.")) + co : "" };
                 foreach (UIElement el in new UIElement[] { pct, track, lbl, core, tag }) sp.Children.Add(el);
                 CoreGrid.Children.Add(sp);
                 coreBars.Add(new CoreBar { Fill = fill, Pct = pct, Tag = tag });
             }
-            string[] rows = { "ЦП частота", "ЦП лимиты PBO", "ЦП напряжение", "ГП частота", "ГП мощность", "Видеопамять", "Вентилятор ГП", "ОЗУ", "Сеть", "Диски" };
+            string[] rows = { Loc.T("ЦП частота"), Loc.T("ЦП лимиты PBO"), Loc.T("ЦП напряжение"), Loc.T("ГП частота"), Loc.T("ГП мощность"), Loc.T("Видеопамять"), Loc.T("Вентилятор ГП"), Loc.T("ОЗУ"), Loc.T("Сеть"), Loc.T("Диски") };
             for (int r = 0; r < rows.Length; r++)
             {
                 DetailGrid.RowDefinitions.Add(new RowDefinition());
@@ -1112,11 +1135,11 @@ namespace TuneKit
 
         string NoSensorText()
         {
-            if (lhmState != "ok") return "нет датчиков";
-            if (!isAdmin) return "нужны права админа";
-            if (LhmSensors.DriverMissing) return "нет драйвера датчиков";
-            if (!LhmSensors.Ready) return "запускаются…";
-            return "нет данных";
+            if (lhmState != "ok") return Loc.T("нет датчиков");
+            if (!isAdmin) return Loc.T("нужны права админа");
+            if (LhmSensors.DriverMissing) return Loc.T("нет драйвера датчиков");
+            if (!LhmSensors.Ready) return Loc.T("запускаются…");
+            return Loc.T("нет данных");
         }
 
         // подсказка под датчиками: показывается, только если встроенные датчики не работают
@@ -1128,16 +1151,16 @@ namespace TuneKit
             SensHint.Visibility = key == "ok" || key == "wait" ? Visibility.Collapsed : Visibility.Visible;
             switch (key)
             {
-                case "nodriver": BtnSensFix.Content = "Установить драйвер датчиков"; TxtSensHint.Text = "Для температуры, мощности и напряжения процессора нужен драйвер PawnIO (подписанный, с открытым кодом). Обычно его ставит установщик TuneKit; нажмите кнопку — TuneKit поставит его сам."; break;
-                case "noadmin": BtnSensFix.Content = "Перезапустить от администратора"; TxtSensHint.Text = "Датчики процессора читаются только с правами администратора. Запустите TuneKit обычным способом (ярлык) и ответьте «Да» в запросе Windows."; break;
-                case "nolib": BtnSensFix.Content = "Скачать TuneKit"; TxtSensHint.Text = "Встроенные датчики недоступны (" + lhmState + "). Установите TuneKit заново с GitHub (TuneKit-Setup.exe)."; break;
-                default: BtnSensFix.Content = "Показать все датчики"; TxtSensHint.Text = "Процессор не отдал температуру и мощность встроенным датчикам (состояние: " + LhmSensors.Status + "). Список того, что удалось прочитать, — по кнопке."; break;
+                case "nodriver": BtnSensFix.Content = Loc.T("Установить драйвер датчиков"); TxtSensHint.Text = Loc.T("Для температуры, мощности и напряжения процессора нужен драйвер PawnIO (подписанный, с открытым кодом). Обычно его ставит установщик TuneKit; нажмите кнопку — TuneKit поставит его сам."); break;
+                case "noadmin": BtnSensFix.Content = Loc.T("Перезапустить от администратора"); TxtSensHint.Text = Loc.T("Датчики процессора читаются только с правами администратора. Запустите TuneKit обычным способом (ярлык) и ответьте «Да» в запросе Windows."); break;
+                case "nolib": BtnSensFix.Content = Loc.T("Скачать TuneKit"); TxtSensHint.Text = Loc.T("Встроенные датчики недоступны (") + lhmState + Loc.T("). Установите TuneKit заново с GitHub (TuneKit-Setup.exe)."); break;
+                default: BtnSensFix.Content = Loc.T("Показать все датчики"); TxtSensHint.Text = Loc.T("Процессор не отдал температуру и мощность встроенным датчикам (состояние: ") + LhmSensors.Status + Loc.T("). Список того, что удалось прочитать, — по кнопке."); break;
             }
         }
 
         void SensFix()
         {
-            if (hintKey == "nodriver") { StartDriverInstall(); BtnSensFix.Content = "Устанавливаю…"; return; }
+            if (hintKey == "nodriver") { StartDriverInstall(); BtnSensFix.Content = Loc.T("Устанавливаю…"); return; }
             if (hintKey == "noadmin")
             {
                 try { Process.Start(new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "--relaunch") { UseShellExecute = true, Verb = "runas" }); Close(); } catch { }
@@ -1164,9 +1187,9 @@ namespace TuneKit
         {
             var m = mon;
             if (m == null || m.Samples < 1) return;
-            SetGauge(g["CpuLoad"], m.CpuLoad, N(m.CpuLoad), N(m.CpuMHz) + " МГц");
+            SetGauge(g["CpuLoad"], m.CpuLoad, N(m.CpuLoad), N(m.CpuMHz) + Loc.T(" МГц"));
             string noSens = NoSensorText();
-            SetGauge(g["CpuTemp"], m.CpuTemp, N(m.CpuTemp), m.HasCpuSensors ? (!double.IsNaN(m.CpuVolt) ? N(m.CpuVolt, "0.000") + " В" : "") : noSens);
+            SetGauge(g["CpuTemp"], m.CpuTemp, N(m.CpuTemp), m.HasCpuSensors ? (!double.IsNaN(m.CpuVolt) ? N(m.CpuVolt, "0.000") + Loc.T(" В") : "") : noSens);
             // шкала мощности ЦП: лимит из датчиков (мощность / % от лимита PPT), иначе — по максимуму, который видели
             double pw = m.CpuPower;
             if (!double.IsNaN(pw))
@@ -1175,27 +1198,27 @@ namespace TuneKit
                 double want = Math.Max(65.0, Math.Ceiling(Math.Max(lim, pw * 1.15) / 25.0) * 25.0);
                 if (want > g["CpuPow"].Max) { g["CpuPow"].Max = want; g["CpuPow"].Last = -1; }
             }
-            SetGauge(g["CpuPow"], pw, N(pw), !double.IsNaN(m.PptPct) ? "лимит PPT: " + N(m.PptPct) + "%" : !m.HasCpuSensors ? noSens : "шкала до " + g["CpuPow"].Max + " Вт");
+            SetGauge(g["CpuPow"], pw, N(pw), !double.IsNaN(m.PptPct) ? Loc.T("лимит PPT: ") + N(m.PptPct) + "%" : !m.HasCpuSensors ? noSens : Loc.T("шкала до ") + g["CpuPow"].Max + Loc.T(" Вт"));
             bool gpuAny = m.HasNvml || m.HasPdhGpu || m.GpuFromLhm;
-            SetGauge(g["GpuLoad"], m.GpuLoad, N(m.GpuLoad), !double.IsNaN(m.GpuMHz) ? N(m.GpuMHz) + " МГц" : gpuAny ? " " : "нет данных");
-            SetGauge(g["GpuTemp"], m.GpuTemp, N(m.GpuTemp), !double.IsNaN(m.GpuPower) ? N(m.GpuPower) + " Вт" : !m.HasNvml && !m.GpuFromLhm ? noSens : " ");
-            SetGauge(g["Ram"], m.RamLoad, N(m.RamLoad), N(m.RamUsedGB, "0.0") + " / " + N(m.RamTotalGB, "0.0") + " ГБ");
+            SetGauge(g["GpuLoad"], m.GpuLoad, N(m.GpuLoad), !double.IsNaN(m.GpuMHz) ? N(m.GpuMHz) + Loc.T(" МГц") : gpuAny ? " " : Loc.T("нет данных"));
+            SetGauge(g["GpuTemp"], m.GpuTemp, N(m.GpuTemp), !double.IsNaN(m.GpuPower) ? N(m.GpuPower) + Loc.T(" Вт") : !m.HasNvml && !m.GpuFromLhm ? noSens : " ");
+            SetGauge(g["Ram"], m.RamLoad, N(m.RamLoad), N(m.RamUsedGB, "0.0") + " / " + N(m.RamTotalGB, "0.0") + Loc.T(" ГБ"));
             var cl = m.CoreLoad;
             for (int c = 0; c < Math.Min(cl.Length, coreBars.Count); c++) { coreBars[c].Fill.Height = Math.Round(barH * cl[c] / 100); coreBars[c].Pct.Text = ((int)cl[c]).ToString(); }
             string hw = m.HasCpuSensors ? null : noSens;
-            det["ЦП частота"].Text = N(m.CpuMHz) + " МГц (оценка Windows)";
-            det["ЦП лимиты PBO"].Text = !isAmdCpu ? "есть только у AMD Ryzen" : hw ?? (double.IsNaN(m.PptPct)
-                ? (!double.IsNaN(m.CpuTdcA) ? "TDC " + N(m.CpuTdcA) + " А" + (!double.IsNaN(m.CpuEdcA) ? "  ·  EDC " + N(m.CpuEdcA) + " А" : "") : "процессор не отдаёт")
-                : "PPT " + N(m.PptPct) + "%  ·  TDC " + N(m.TdcPct) + "%  ·  EDC " + N(m.EdcPct) + "% от лимита");
-            det["ЦП напряжение"].Text = hw ?? N(m.CpuVolt, "0.000") + " В";
-            det["ГП частота"].Text = m.HasNvml ? "ядро " + N(m.GpuMHz) + " МГц  ·  память " + N(m.GpuMemMHz) + " МГц" : !double.IsNaN(m.GpuMHz) ? "ядро " + N(m.GpuMHz) + " МГц" : "—";
-            det["ГП мощность"].Text = double.IsNaN(m.GpuPower) ? "—" : N(m.GpuPower, "0.0") + " Вт";
+            det[Loc.T("ЦП частота")].Text = N(m.CpuMHz) + Loc.T(" МГц (оценка Windows)");
+            det[Loc.T("ЦП лимиты PBO")].Text = !isAmdCpu ? Loc.T("есть только у AMD Ryzen") : hw ?? (double.IsNaN(m.PptPct)
+                ? (!double.IsNaN(m.CpuTdcA) ? "TDC " + N(m.CpuTdcA) + Loc.T(" А") + (!double.IsNaN(m.CpuEdcA) ? "  ·  EDC " + N(m.CpuEdcA) + Loc.T(" А") : "") : Loc.T("процессор не отдаёт"))
+                : "PPT " + N(m.PptPct) + "%  ·  TDC " + N(m.TdcPct) + "%  ·  EDC " + N(m.EdcPct) + Loc.T("% от лимита"));
+            det[Loc.T("ЦП напряжение")].Text = hw ?? N(m.CpuVolt, "0.000") + Loc.T(" В");
+            det[Loc.T("ГП частота")].Text = m.HasNvml ? Loc.T("ядро ") + N(m.GpuMHz) + Loc.T(" МГц  ·  память ") + N(m.GpuMemMHz) + Loc.T(" МГц") : !double.IsNaN(m.GpuMHz) ? Loc.T("ядро ") + N(m.GpuMHz) + Loc.T(" МГц") : "—";
+            det[Loc.T("ГП мощность")].Text = double.IsNaN(m.GpuPower) ? "—" : N(m.GpuPower, "0.0") + Loc.T(" Вт");
             double vt = m.VramTotalMB; if (double.IsNaN(vt) && info != null && info.GpuVramMB > 0) vt = info.GpuVramMB;
-            det["Видеопамять"].Text = double.IsNaN(m.VramUsedMB) ? "—" : double.IsNaN(vt) ? "занято " + N(m.VramUsedMB / 1024, "0.0") + " ГБ" : N(m.VramUsedMB / 1024, "0.0") + " из " + N(vt / 1024, "0.0") + " ГБ";
-            det["Вентилятор ГП"].Text = m.HasNvml && !double.IsNaN(m.GpuFan) ? (m.GpuFan == 0 ? "0% — стоит, в простое это норма" : N(m.GpuFan) + "%") : "—";
-            det["ОЗУ"].Text = N(m.RamUsedGB, "0.0") + " из " + N(m.RamTotalGB, "0.0") + " ГБ";
-            det["Сеть"].Text = "↓ " + N(m.NetDownKBs / 1024, "0.00") + " МБ/с   ↑ " + N(m.NetUpKBs / 1024, "0.00") + " МБ/с";
-            det["Диски"].Text = "чтение " + N(m.DiskReadMBs, "0.0") + " МБ/с   запись " + N(m.DiskWriteMBs, "0.0") + " МБ/с";
+            det[Loc.T("Видеопамять")].Text = double.IsNaN(m.VramUsedMB) ? "—" : double.IsNaN(vt) ? Loc.T("занято ") + N(m.VramUsedMB / 1024, "0.0") + Loc.T(" ГБ") : N(m.VramUsedMB / 1024, "0.0") + Loc.T(" из ") + N(vt / 1024, "0.0") + Loc.T(" ГБ");
+            det[Loc.T("Вентилятор ГП")].Text = m.HasNvml && !double.IsNaN(m.GpuFan) ? (m.GpuFan == 0 ? Loc.T("0% — стоит, в простое это норма") : N(m.GpuFan) + "%") : "—";
+            det[Loc.T("ОЗУ")].Text = N(m.RamUsedGB, "0.0") + Loc.T(" из ") + N(m.RamTotalGB, "0.0") + Loc.T(" ГБ");
+            det[Loc.T("Сеть")].Text = "↓ " + N(m.NetDownKBs / 1024, "0.00") + Loc.T(" МБ/с   ↑ ") + N(m.NetUpKBs / 1024, "0.00") + Loc.T(" МБ/с");
+            det[Loc.T("Диски")].Text = Loc.T("чтение ") + N(m.DiskReadMBs, "0.0") + Loc.T(" МБ/с   запись ") + N(m.DiskWriteMBs, "0.0") + Loc.T(" МБ/с");
             if (m.Samples % 2 == 0) UpdateSensHint();
             UpdateChart(chLoad, m.Snapshot("cpu"), m.Snapshot("gpu"));
             UpdateChart(chTemp, m.Snapshot("cputemp"), m.Snapshot("gputemp"));
@@ -1208,17 +1231,17 @@ namespace TuneKit
                 string f = System.IO.Path.Combine(Util.DataDir, "session-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".csv");
                 string saved = rec.Stop(f);
                 CmbCores.IsEnabled = true;
-                BtnRec.Content = "● Записать игровую сессию";
-                if (string.IsNullOrEmpty(saved)) { TxtRec2.Text = "Запись пустая — датчики не отдавали данные."; return; }
-                TxtRec2.Text = "Сохранено: " + f;
-                AnalyzeSession(f, "=== Игровая сессия (" + DateTime.Now.ToString("dd.MM HH:mm") + ", " + rec.Rows + " с) ===");
+                BtnRec.Content = Loc.T("● Записать игровую сессию");
+                if (string.IsNullOrEmpty(saved)) { TxtRec2.Text = Loc.T("Запись пустая — датчики не отдавали данные."); return; }
+                TxtRec2.Text = Loc.T("Сохранено: ") + f;
+                AnalyzeSession(f, Loc.T("=== Игровая сессия (") + DateTime.Now.ToString("dd.MM HH:mm") + ", " + rec.Rows + Loc.T(" с) ==="));
                 return;
             }
             if (mon != null && (mon.HasCpuSensors || mon.HasNvml || mon.GpuFromLhm)) rec = new BuiltinRecorder(mon, isAmdCpu, CmbCores.SelectedItem as CoreSet);
-            else { Say("Датчики процессора и видеокарты сейчас не отдают данные (" + NoSensorText() + "), записывать нечего.\n\nПодсказка — внизу вкладки «Датчики».", "TuneKit — запись сессии"); return; }
+            else { Say(Loc.T("Датчики процессора и видеокарты сейчас не отдают данные (") + NoSensorText() + Loc.T("), записывать нечего.\n\nПодсказка — внизу вкладки «Датчики»."), Loc.T("TuneKit — запись сессии")); return; }
             rec.Start();
             CmbCores.IsEnabled = false;
-            BtnRec.Content = "■ Остановить и проанализировать";
+            BtnRec.Content = Loc.T("■ Остановить и проанализировать");
         }
 
         void FillCoreSets()
@@ -1242,7 +1265,7 @@ namespace TuneKit
         {
             var snaps = Tools.ZenSnapshots();
             lastZen = null;
-            if (snaps.Count > 0) { lastZen = snaps[snaps.Count - 1]; ShowZen(lastZen, snaps.Count > 1 ? snaps[snaps.Count - 2] : null, "считано " + lastZen.Time); }
+            if (snaps.Count > 0) { lastZen = snaps[snaps.Count - 1]; ShowZen(lastZen, snaps.Count > 1 ? snaps[snaps.Count - 2] : null, Loc.T("считано ") + lastZen.Time); }
             try { cpuNameMem = (Util.S(Util.Wmi("SELECT Name FROM Win32_Processor")[0], "Name") ?? "").Trim(); } catch { }
             zenSupported = Regex.IsMatch(cpuNameMem, @"Ryzen|Threadripper|EPYC|Athlon (Gold|Silver|\d{4})");
             UpdateMemTools();
@@ -1256,7 +1279,7 @@ namespace TuneKit
             if (prev != null) foreach (var kv in S.T) { string o = prev.Get(kv.Key); if (o != null && o != kv.Value) diff[kv.Key] = o; }
             var head = new[] { S.Cpu, (S.Type + " " + S.Speed).Trim(), when }.Where(x => !string.IsNullOrWhiteSpace(x));
             var chg = Tools.CompareZen(prev, S);
-            TxtZenHead.Text = string.Join("  ·  ", head) + (prev != null ? (chg.Count > 0 ? "\nИзменилось с прошлого чтения (" + prev.Time + "): " + string.Join(", ", chg) : "\nС прошлого чтения (" + prev.Time + ") тайминги не менялись.") : "");
+            TxtZenHead.Text = string.Join("  ·  ", head) + (prev != null ? (chg.Count > 0 ? Loc.T("\nИзменилось с прошлого чтения (") + prev.Time + "): " + string.Join(", ", chg) : Loc.T("\nС прошлого чтения (") + prev.Time + Loc.T(") тайминги не менялись.")) : "");
             foreach (var grp in Tools.ZenGroups)
             {
                 var card = new Border { Background = B("#181B21"), BorderBrush = B("#2A2F3A"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 8, 8), Width = 196 };
@@ -1268,7 +1291,7 @@ namespace TuneKit
                     var row = new DockPanel();
                     var kt = new TextBlock { Text = k, Foreground = B("#AEB5C0") };
                     var vt = new TextBlock { Text = v, HorizontalAlignment = HorizontalAlignment.Right, FontWeight = FontWeights.SemiBold };
-                    if (diff.ContainsKey(k)) { vt.Foreground = B("#FBBF24"); vt.ToolTip = "было: " + diff[k]; vt.Text = v + " ●"; }
+                    if (diff.ContainsKey(k)) { vt.Foreground = B("#FBBF24"); vt.ToolTip = Loc.T("было: ") + diff[k]; vt.Text = v + " ●"; }
                     row.Children.Add(kt); row.Children.Add(vt); sp.Children.Add(row);
                 }
                 card.Child = sp; PanelZen.Children.Add(card);
@@ -1279,11 +1302,11 @@ namespace TuneKit
         void UpdateMemHistory()
         {
             var h = Tools.MemTests(); h = h.Skip(Math.Max(0, h.Count - 8)).Reverse().ToList();
-            if (h.Count == 0) { TxtMemHist.Text = "Пока пусто. Результат каждого теста сохранится здесь вместе с таймингами, на которых он прошёл."; return; }
+            if (h.Count == 0) { TxtMemHist.Text = Loc.T("Пока пусто. Результат каждого теста сохранится здесь вместе с таймингами, на которых он прошёл."); return; }
             TxtMemHist.Text = string.Join("\n", h.Select(r =>
             {
-                string v = r.Verdict ?? ""; string mark = v.StartsWith("пройден") ? "✔" : v.StartsWith("ОШИБК") ? "✖" : "⏸";
-                return mark + " " + r.Date + "  ·  " + Regex.Replace(r.Config ?? "", @"\.cfg$", "") + "  ·  " + r.Elapsed + "  ·  ошибок " + r.Errors + "  ·  " + v + "\n      " + r.Timings;
+                string v = Loc.T(Loc.Back(r.Verdict ?? "")), v0 = Loc.Back(r.Verdict ?? ""); string mark = v0.StartsWith("пройден") ? "✔" : v0.StartsWith("ОШИБК") ? "✖" : "⏸";
+                return mark + " " + r.Date + "  ·  " + Regex.Replace(r.Config ?? "", @"\.cfg$", "") + "  ·  " + r.Elapsed + Loc.T("  ·  ошибок ") + r.Errors + "  ·  " + v + "\n      " + r.Timings;
             }));
         }
 
@@ -1291,30 +1314,30 @@ namespace TuneKit
         {
             if (zen != null || (tm5 != null && !tm5.Done)) return;   // идёт чтение или тест — не трогаем
             zenMissing = false; tm5Missing = false;
-            BtnZenOpen.Content = "Открыть ZenTimings"; BtnTm5Start.Content = "▶ Запустить тест";
+            BtnZenOpen.Content = Loc.T("Открыть ZenTimings"); BtnTm5Start.Content = Loc.T("▶ Запустить тест");
             string tools = Util.ToolsDir;
             if (!zenSupported)
             {
                 BtnZenRead.IsEnabled = false; BtnZenOpen.IsEnabled = false;
-                TxtZenHead.Text = "ZenTimings работает только с процессорами AMD Ryzen, а у вас: " + cpuNameMem + ". Тайминги памяти можно посмотреть в CPU-Z (вкладка Memory). Тест памяти TestMem5 справа работает на любом процессоре.";
+                TxtZenHead.Text = Loc.T("ZenTimings работает только с процессорами AMD Ryzen, а у вас: ") + cpuNameMem + Loc.T(". Тайминги памяти можно посмотреть в CPU-Z (вкладка Memory). Тест памяти TestMem5 справа работает на любом процессоре.");
             }
             else if (Tools.ToolPath("ZenTimings") == null)
             {
                 zenMissing = true;
-                BtnZenRead.IsEnabled = false; BtnZenOpen.IsEnabled = !toolJobs.Contains("ZenTimings"); BtnZenOpen.Content = "Скачать ZenTimings";
+                BtnZenRead.IsEnabled = false; BtnZenOpen.IsEnabled = !toolJobs.Contains("ZenTimings"); BtnZenOpen.Content = Loc.T("Скачать ZenTimings");
                 TxtZenHead.Text = toolJobs.Contains("ZenTimings")
-                    ? "ZenTimings скачивается автоматически с официальной страницы (github.com/irusanov/ZenTimings)… Через несколько секунд он появится здесь сам."
-                    : "ZenTimings не найден. Нажмите «Скачать ZenTimings», и TuneKit сам скачает его с официальной страницы на GitHub (irusanov/ZenTimings) в папку\n" + tools + "\\ZenTimings.";
+                    ? Loc.T("ZenTimings скачивается автоматически с официальной страницы (github.com/irusanov/ZenTimings)… Через несколько секунд он появится здесь сам.")
+                    : Loc.T("ZenTimings не найден. Нажмите «Скачать ZenTimings», и TuneKit сам скачает его с официальной страницы на GitHub (irusanov/ZenTimings) в папку\n") + tools + "\\ZenTimings.";
             }
             else if (!isAdmin)
             {
                 BtnZenRead.IsEnabled = false; BtnZenOpen.IsEnabled = true;
-                TxtZenHead.Text = "Чтобы прочитать тайминги, ZenTimings нужны права администратора: перезапустите TuneKit и ответьте «Да» в запросе Windows.";
+                TxtZenHead.Text = Loc.T("Чтобы прочитать тайминги, ZenTimings нужны права администратора: перезапустите TuneKit и ответьте «Да» в запросе Windows.");
             }
             else
             {
                 BtnZenRead.IsEnabled = true; BtnZenOpen.IsEnabled = true;
-                if (lastZen == null) TxtZenHead.Text = "Нажмите «Считать тайминги» — TuneKit сам откроет ZenTimings, прочитает все значения и закроет его.";
+                if (lastZen == null) TxtZenHead.Text = Loc.T("Нажмите «Считать тайминги» — TuneKit сам откроет ZenTimings, прочитает все значения и закроет его.");
             }
             string prevSel = CmbTm5.SelectedItem as string;
             var cfgs = Tools.Tm5Configs();
@@ -1322,10 +1345,10 @@ namespace TuneKit
             if (cfgs.Count == 0)
             {
                 tm5Missing = true;
-                CmbTm5.IsEnabled = false; BtnTm5Start.IsEnabled = !toolJobs.Contains("TM5"); BtnTm5Start.Content = "Скачать TestMem5";
+                CmbTm5.IsEnabled = false; BtnTm5Start.IsEnabled = !toolJobs.Contains("TM5"); BtnTm5Start.Content = Loc.T("Скачать TestMem5");
                 TxtTm5State.Text = toolJobs.Contains("TM5")
-                    ? "TestMem5 скачивается автоматически с официальной страницы (github.com/CoolCmd/TestMem5)… Через несколько секунд он появится здесь сам."
-                    : "TestMem5 не найден. Нажмите «Скачать TestMem5» — TuneKit сам скачает его с официальной страницы на GitHub (CoolCmd/TestMem5) в папку\n" + tools + "\\TestMem5 и добавит конфиг Extreme @ anta777.\nПока можно сделать быструю проверку на вкладке «2. Тесты».";
+                    ? Loc.T("TestMem5 скачивается автоматически с официальной страницы (github.com/CoolCmd/TestMem5)… Через несколько секунд он появится здесь сам.")
+                    : Loc.T("TestMem5 не найден. Нажмите «Скачать TestMem5» — TuneKit сам скачает его с официальной страницы на GitHub (CoolCmd/TestMem5) в папку\n") + tools + Loc.T("\\TestMem5 и добавит конфиг Extreme @ anta777.\nПока можно сделать быструю проверку на вкладке «2. Тесты».");
                 return;
             }
             CmbTm5.IsEnabled = true; BtnTm5Start.IsEnabled = true;
@@ -1334,10 +1357,10 @@ namespace TuneKit
             if (ix < 0)
             {
                 ix = 0;
-                TxtTm5State.Text = "⚠ Конфига Extreme @ anta777 нет, и TuneKit не смог его создать (нет прав на папку TestMem5\\bin). Выбран «" + Regex.Replace(cfgs[0], @"\.cfg$", "") + "» — он тоже рабочий, но проверка мягче.";
+                TxtTm5State.Text = Loc.T("⚠ Конфига Extreme @ anta777 нет, и TuneKit не смог его создать (нет прав на папку TestMem5\\bin). Выбран «") + Regex.Replace(cfgs[0], @"\.cfg$", "") + Loc.T("» — он тоже рабочий, но проверка мягче.");
             }
-            else if (string.IsNullOrEmpty(TxtTm5State.Text) || Regex.IsMatch(TxtTm5State.Text, "^(⚠ Конфига|TestMem5 не найден|TestMem5 скачивается)"))
-                TxtTm5State.Text = "Перед тестом закройте игры и браузер. Extreme @ anta777 — 3 цикла, около 1,5 часа для 32 ГБ.";
+            else if (string.IsNullOrEmpty(TxtTm5State.Text) || new[] { "⚠ Конфига", "TestMem5 не найден", "TestMem5 скачивается" }.Any(x => TxtTm5State.Text.StartsWith(x) || TxtTm5State.Text.StartsWith(Loc.T(x).Substring(0, Math.Min(Loc.T(x).Length, 14)))))
+                TxtTm5State.Text = Loc.T("Перед тестом закройте игры и браузер. Extreme @ anta777 — 3 цикла, около 1,5 часа для 32 ГБ.");
             CmbTm5.SelectedIndex = ix;
         }
 
@@ -1346,18 +1369,18 @@ namespace TuneKit
             if (toolJobs.Contains(name)) return;
             var t = Tools.Repos[name];
             toolJobs.Add(name);
-            status.Text = "Скачиваю " + t[2] + " с GitHub (" + t[0] + ")…";
+            status.Text = Loc.T("Скачиваю ") + t[2] + Loc.T(" с GitHub (") + t[0] + ")…";
             UpdateMemTools();
             try
             {
                 string got = await Task.Run(() => Tools.Install(name));
                 toolJobs.Remove(name); UpdateMemTools();
-                status.Text = t[2] + " установлен (" + got + ") в " + Util.ToolsDir + "\\" + t[2] + ". " + status.Text;
+                status.Text = t[2] + Loc.T(" установлен (") + got + Loc.T(") в ") + Util.ToolsDir + "\\" + t[2] + ". " + status.Text;
             }
             catch (Exception ex)
             {
                 toolJobs.Remove(name); UpdateMemTools();
-                status.Text = "Не удалось скачать " + t[2] + " автоматически: " + ex.Message + ".\nОткрываю страницу загрузки: распакуйте архив в папку " + Util.ToolsDir + "\\" + t[2] + " и снова откройте эту вкладку.";
+                status.Text = Loc.T("Не удалось скачать ") + t[2] + Loc.T(" автоматически: ") + ex.Message + Loc.T(".\nОткрываю страницу загрузки: распакуйте архив в папку ") + Util.ToolsDir + "\\" + t[2] + Loc.T(" и снова откройте эту вкладку.");
                 try { Directory.CreateDirectory(System.IO.Path.Combine(Util.ToolsDir, t[2])); } catch { }
                 Open(Tools.Urls[name]);
             }
@@ -1381,15 +1404,15 @@ namespace TuneKit
         {
             if (tm5Missing) { InstallToolUi("TM5", TxtTm5State); return; }
             string cfg = CmbTm5.SelectedItem as string; if (cfg == null) return;
-            string q = "Запустить TestMem5 с конфигом «" + Regex.Replace(cfg, @"\.cfg$", "") + "»?\n\nПеред стартом закройте игры, браузер и всё тяжёлое — тест занимает почти всю свободную память. "
-                + (cfg.Contains("Extreme") ? "Extreme @ anta777: 3 цикла, около 1,5 часа для 32 ГБ." : "");
+            string q = Loc.T("Запустить TestMem5 с конфигом «") + Regex.Replace(cfg, @"\.cfg$", "") + Loc.T("»?\n\nПеред стартом закройте игры, браузер и всё тяжёлое — тест занимает почти всю свободную память. ")
+                + (cfg.Contains("Extreme") ? Loc.T("Extreme @ anta777: 3 цикла, около 1,5 часа для 32 ГБ.") : "");
             if (!Ask(q, "TuneKit — TestMem5")) return;
             try
             {
                 tm5 = Tools.StartTm5(cfg);
                 tm5Watch = new Tm5Watch(); tm5Watch.Start(tm5.Process.Id);
                 BtnTm5Start.IsEnabled = false; BtnTm5Stop.IsEnabled = true;
-                TxtTm5State.Text = "TestMem5 запущен. Не пользуйтесь компьютером во время теста.";
+                TxtTm5State.Text = Loc.T("TestMem5 запущен. Не пользуйтесь компьютером во время теста.");
                 TxtTm5Log.Clear(); TmErrors.Foreground = B("#E6E8EC");
                 SetStatus("TestMem5: " + cfg);
             }
@@ -1406,15 +1429,15 @@ namespace TuneKit
                 Date = r.Started.ToString("dd.MM.yyyy HH:mm"), Config = r.Config,
                 Elapsed = w != null && !string.IsNullOrEmpty(w.Elapsed) ? w.Elapsed : (DateTime.Now - r.Started).ToString(@"h\:mm\:ss"),
                 Errors = w != null && !string.IsNullOrEmpty(w.Errors) ? w.Errors : "?", Verdict = verdict,
-                Timings = lastZen != null ? lastZen.Short() : "тайминги не считаны", Snapshot = lastZen
+                Timings = lastZen != null ? lastZen.Short() : Loc.T("тайминги не считаны"), Snapshot = lastZen
             };
             Tools.SaveMemTest(res);
             UpdateMemHistory();
             if (w != null) w.Stop();
             BtnTm5Start.IsEnabled = true; BtnTm5Stop.IsEnabled = false;
-            TxtTm5State.Text = verdict.StartsWith("пройден") ? "✔ Тест пройден без ошибок (" + res.Elapsed + "). Эти тайминги стабильны — можно делать следующий шаг в BIOS и снова «Считать тайминги»."
-                : verdict.StartsWith("ОШИБК") ? "✖ Найдены ошибки (" + res.Errors + "). Последнее изменение памяти нестабильно: верните прошлое значение (или добавьте VDIMM +0,01–0,02 В) и повторите тест."
-                : "⏸ Тест не завершён (" + res.Elapsed + "). Для вывода о стабильности нужен полный прогон.";
+            TxtTm5State.Text = Loc.Back(verdict).StartsWith("пройден") ? Loc.T("✔ Тест пройден без ошибок (") + res.Elapsed + Loc.T("). Эти тайминги стабильны — можно делать следующий шаг в BIOS и снова «Считать тайминги».")
+                : Loc.Back(verdict).StartsWith("ОШИБК") ? Loc.T("✖ Найдены ошибки (") + res.Errors + Loc.T("). Последнее изменение памяти нестабильно: верните прошлое значение (или добавьте VDIMM +0,01–0,02 В) и повторите тест.")
+                : Loc.T("⏸ Тест не завершён (") + res.Elapsed + Loc.T("). Для вывода о стабильности нужен полный прогон.");
             SetStatus("TestMem5: " + verdict);
         }
 
@@ -1426,7 +1449,7 @@ namespace TuneKit
             if (w.WindowSeen)
             {
                 TmElapsed.Text = w.Elapsed; TmRemain.Text = w.Remain; TmErrors.Text = w.Errors;
-                TmCycle.Text = string.IsNullOrEmpty(w.Cycle) ? "—" : w.Cycle; TmTest.Text = string.IsNullOrEmpty(w.Test) ? "—" : w.Test; TmMB.Text = string.IsNullOrEmpty(w.TestedMB) ? "—" : w.TestedMB + " МБ";
+                TmCycle.Text = string.IsNullOrEmpty(w.Cycle) ? "—" : w.Cycle; TmTest.Text = string.IsNullOrEmpty(w.Test) ? "—" : w.Test; TmMB.Text = string.IsNullOrEmpty(w.TestedMB) ? "—" : w.TestedMB + Loc.T(" МБ");
                 var e = Tools.Tm5Time(w.Elapsed); var rm = Tools.Tm5Time(w.Remain);
                 if ((e + rm).TotalSeconds > 0) TmProg.Value = e.TotalSeconds / (e + rm).TotalSeconds;
                 int.TryParse(Regex.Replace(w.Errors ?? "", @"\D", ""), out errs);
@@ -1441,7 +1464,7 @@ namespace TuneKit
             if (!started && !r.StallWarned && (DateTime.Now - r.Started).TotalMinutes > 3)
             {
                 r.StallWarned = true;
-                TxtTm5State.Text = "⚠ TestMem5 уже 3 минуты не может начать тест — ему не хватает свободной памяти. Закройте браузер, Discord, игры и лаунчеры; если не помогло — остановите тест и перезагрузите ПК.";
+                TxtTm5State.Text = Loc.T("⚠ TestMem5 уже 3 минуты не может начать тест — ему не хватает свободной памяти. Закройте браузер, Discord, игры и лаунчеры; если не помогло — остановите тест и перезагрузите ПК.");
             }
             bool exited = true; try { exited = r.Process.HasExited; } catch { }
             errs = 0; int.TryParse(Regex.Replace(w.Errors ?? "", @"\D", ""), out errs);
@@ -1449,21 +1472,21 @@ namespace TuneKit
             if (errs > 0 && w.Errors != errs.ToString()) w.Errors = errs.ToString();
             bool aborted = lines.Any(l => Regex.IsMatch(l, "прерван|stopped|abort"));
             bool finished = (w.WindowSeen && w.Remain == "0:00:00" && Tools.Tm5Time(w.Elapsed).TotalMinutes >= 1) || lines.Any(l => Regex.IsMatch(l, "Тестирование закончено|заверш|Testing completed"));
-            if (finished && !aborted) { CompleteTm5(errs > 0 ? "ОШИБКИ" : "пройден"); return; }
-            if (exited) CompleteTm5(errs > 0 ? "ОШИБКИ" : r.UserStopped || aborted ? "прерван" : "прерван (окно закрыто)");
+            if (finished && !aborted) { CompleteTm5(errs > 0 ? Loc.T("ОШИБКИ") : Loc.T("пройден")); return; }
+            if (exited) CompleteTm5(errs > 0 ? Loc.T("ОШИБКИ") : r.UserStopped || aborted ? Loc.T("прерван") : Loc.T("прерван (окно закрыто)"));
         }
 
         void CompleteZenRead()
         {
             var z = zen; zen = null;
             BtnZenRead.IsEnabled = isAdmin && zenSupported && !zenMissing;
-            if (!string.IsNullOrEmpty(z.Error)) { TxtZenHead.Text = "Не получилось: " + z.Error + " Откройте ZenTimings вручную и проверьте, что он показывает тайминги."; return; }
+            if (!string.IsNullOrEmpty(z.Error)) { TxtZenHead.Text = Loc.T("Не получилось: ") + z.Error + Loc.T(" Откройте ZenTimings вручную и проверьте, что он показывает тайминги."); return; }
             var snap = Tools.ParseZen((z.Texts ?? new List<string>()).ToArray());
             var prev = lastZen;
             try { Tools.SaveZen(snap); } catch { }
             lastZen = snap;
-            ShowZen(snap, prev, "считано " + snap.Time);
-            SetStatus("Тайминги считаны и сохранены.");
+            ShowZen(snap, prev, Loc.T("считано ") + snap.Time);
+            SetStatus(Loc.T("Тайминги считаны и сохранены."));
         }
 
         void ToolsTick()
@@ -1473,12 +1496,12 @@ namespace TuneKit
             UpdTick();
             UpdateSettingsTab();
             try { MeasureTick(); }
-            catch (Exception ex) { measPending = null; bench = null; BtnMeasure.Content = "▶ Сделать замер (~1,5 мин)"; TxtMeasState.Text = "Замер прерван ошибкой: " + ex.Message; }
+            catch (Exception ex) { measPending = null; bench = null; BtnMeasure.Content = Loc.T("▶ Сделать замер (~1,5 мин)"); TxtMeasState.Text = Loc.T("Замер прерван ошибкой: ") + ex.Message; }
             if (rec != null && rec.Running)
             {
                 var el = DateTime.Now - rec.Started;
-                string g = string.IsNullOrEmpty(rec.Game) ? (rec.Cap != null ? " Игра пока не найдена — переключитесь в игру." : "") : " Игра: " + rec.Game + (double.IsNaN(rec.LastFps) ? "" : ", " + Math.Round(rec.LastFps) + " FPS") + ".";
-                TxtRec2.Text = "Идёт запись: " + el.ToString(@"hh\:mm\:ss") + ", точек: " + rec.Rows + "." + g + (string.IsNullOrEmpty(rec.AffinityNote) ? "" : " " + rec.AffinityNote + ".") + " В конце нажмите «Остановить и проанализировать»." + (string.IsNullOrEmpty(rec.LastError) ? "" : "  ⚠ " + rec.LastError);
+                string g = string.IsNullOrEmpty(rec.Game) ? (rec.Cap != null ? Loc.T(" Игра пока не найдена — переключитесь в игру.") : "") : Loc.T(" Игра: ") + rec.Game + (double.IsNaN(rec.LastFps) ? "" : ", " + Math.Round(rec.LastFps) + " FPS") + ".";
+                TxtRec2.Text = Loc.T("Идёт запись: ") + el.ToString(@"hh\:mm\:ss") + Loc.T(", точек: ") + rec.Rows + "." + g + (string.IsNullOrEmpty(rec.AffinityNote) ? "" : " " + rec.AffinityNote + ".") + Loc.T(" В конце нажмите «Остановить и проанализировать».") + (string.IsNullOrEmpty(rec.LastError) ? "" : "  ⚠ " + rec.LastError);
             }
         }
 
@@ -1488,7 +1511,7 @@ namespace TuneKit
             if (updTask != null && !updTask.IsCompleted) return;
             if (Updater.Current != null && Updater.Current.State == "ready") return;
             updManual = manual;
-            if (manual) TxtUpdState.Text = "Проверяю обновления…";
+            if (manual) TxtUpdState.Text = Loc.T("Проверяю обновления…");
             updTask = Updater.CheckAsync();
         }
 
@@ -1496,19 +1519,19 @@ namespace TuneKit
         {
             if (updTask != null && updTask.IsCompleted)
             {
-                var r = updTask.Status == TaskStatus.RanToCompletion ? updTask.Result : new UpdateInfo { State = "error", Error = "проверка не вернула ответа" };
+                var r = updTask.Status == TaskStatus.RanToCompletion ? updTask.Result : new UpdateInfo { State = "error", Error = Loc.T("проверка не вернула ответа") };
                 updTask = null;
                 switch (r.State)
                 {
                     case "ready":
-                        TxtUpd.Text = "Обновление " + r.Version + " скачано — установится при закрытии TuneKit";
+                        TxtUpd.Text = Loc.T("Обновление ") + r.Version + Loc.T(" скачано — установится при закрытии TuneKit");
                         UpdBar.Visibility = Visibility.Visible;
-                        TxtUpdState.Text = "Скачана версия " + r.Version + ". Установится сама при закрытии TuneKit или кнопкой «Перезапустить и обновить» сверху.";
-                        SetStatus("Скачано обновление TuneKit " + r.Version + ".");
+                        TxtUpdState.Text = Loc.T("Скачана версия ") + r.Version + Loc.T(". Установится сама при закрытии TuneKit или кнопкой «Перезапустить и обновить» сверху.");
+                        SetStatus(Loc.T("Скачано обновление TuneKit ") + r.Version + ".");
                         break;
-                    case "latest": TxtUpdState.Text = "У вас последняя версия (" + App.Version + "). Проверено " + DateTime.Now.ToString("HH:mm") + "."; break;
-                    case "noasset": TxtUpdState.Text = "Вышла версия " + r.Version + ", но установщик ещё собирается на GitHub — TuneKit проверит позже."; break;
-                    default: TxtUpdState.Text = "Не удалось проверить обновления: " + r.Error; if (updManual) SetStatus("Обновления: " + r.Error); break;
+                    case "latest": TxtUpdState.Text = Loc.T("У вас последняя версия (") + App.Version + Loc.T("). Проверено ") + DateTime.Now.ToString("HH:mm") + "."; break;
+                    case "noasset": TxtUpdState.Text = Loc.T("Вышла версия ") + r.Version + Loc.T(", но установщик ещё собирается на GitHub — TuneKit проверит позже."); break;
+                    default: TxtUpdState.Text = Loc.T("Не удалось проверить обновления: ") + r.Error; if (updManual) SetStatus(Loc.T("Обновления: ") + r.Error); break;
                 }
             }
             if (drvTask != null && drvTask.IsCompleted)
@@ -1518,9 +1541,9 @@ namespace TuneKit
                 if (lhmState == "ok" && LhmSensors.PawnIoInstalled())
                 {
                     try { LhmSensors.Stop(); LhmSensors.Start(); } catch { }
-                    SetStatus("Драйвер датчиков установлен — датчики перезапущены.");
+                    SetStatus(Loc.T("Драйвер датчиков установлен — датчики перезапущены."));
                 }
-                else SetStatus("Драйвер датчиков установить не удалось. " + string.Join(" ", o.Split('\n').Where(x => x.Trim().Length > 0).Reverse().Take(2).Reverse()));
+                else SetStatus(Loc.T("Драйвер датчиков установить не удалось. ") + string.Join(" ", o.Split('\n').Where(x => x.Trim().Length > 0).Reverse().Take(2).Reverse()));
                 hintKey = null; sensKey = null;
             }
         }
@@ -1529,8 +1552,8 @@ namespace TuneKit
         {
             if (drvTask != null) return;
             drvTask = Updater.InstallDriverAsync();
-            BtnDriver.Content = "Устанавливаю…";
-            SetStatus("Устанавливаю драйвер датчиков PawnIO (официальный пакет, около минуты)…");
+            BtnDriver.Content = Loc.T("Устанавливаю…");
+            SetStatus(Loc.T("Устанавливаю драйвер датчиков PawnIO (официальный пакет, около минуты)…"));
         }
 
         void UpdateSettingsTab()
@@ -1541,9 +1564,9 @@ namespace TuneKit
             string k = st + "|" + drv + "|" + (drvTask != null);
             if (k == sensKey) return;
             sensKey = k;
-            TxtSensState.Text = "Состояние: " + st + ". Драйвер PawnIO: " + (drv ? "установлен" : "не установлен") + ". Права администратора: " + (isAdmin ? "есть" : "нет") + ".\nТемпература, мощность и напряжение процессора, лимиты PBO на Ryzen и датчики видеокарт читаются встроенной библиотекой LibreHardwareMonitor через драйвер PawnIO.";
+            TxtSensState.Text = Loc.T("Состояние: ") + st + Loc.T(". Драйвер PawnIO: ") + (drv ? Loc.T("установлен") : Loc.T("не установлен")) + Loc.T(". Права администратора: ") + (isAdmin ? Loc.T("есть") : Loc.T("нет")) + Loc.T(".\nТемпература, мощность и напряжение процессора, лимиты PBO на Ryzen и датчики видеокарт читаются встроенной библиотекой LibreHardwareMonitor через драйвер PawnIO.");
             BtnDriver.Visibility = drv || lhmState != "ok" ? Visibility.Collapsed : Visibility.Visible;
-            if (drvTask == null) BtnDriver.Content = "Установить драйвер датчиков";
+            if (drvTask == null) BtnDriver.Content = Loc.T("Установить драйвер датчиков");
         }
 
         // ================================================================ 7. Замеры
@@ -1551,9 +1574,9 @@ namespace TuneKit
         {
             PanelMeasCharts.Children.Clear(); PanelMeasStages.Children.Clear(); PanelMeasLegend.Children.Clear();
             var st = Measures.Load();
-            TxtMeasName.Text = st.Count == 0 ? Measures.Presets[0] : "Этап " + (st.Count + 1);
+            TxtMeasName.Text = st.Count == 0 ? Measures.Presets[0] : Loc.T("Этап ") + (st.Count + 1);
             TxtMeasStagesHead.Visibility = st.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            if (st.Count == 0) { PanelMeasCharts.Children.Add(TB("Замеров пока нет. Сделайте первый — «Исходное состояние» — до любых изменений.", "#9AA3AF")); return; }
+            if (st.Count == 0) { PanelMeasCharts.Children.Add(TB(Loc.T("Замеров пока нет. Сделайте первый — «Исходное состояние» — до любых изменений."), "#9AA3AF")); return; }
             var colors = Measures.Colors;
             for (int k = 0; k < st.Count; k++)
             {
@@ -1573,7 +1596,7 @@ namespace TuneKit
                 var card = new Border { Background = B("#181B21"), BorderBrush = B("#262B35"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 0, 10, 10), Width = 548 };
                 var sp = new StackPanel();
                 var hd = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-                var h2 = TB(proto.Neutral ? "для сведения" : proto.HigherBetter ? "↑ больше — лучше" : "↓ меньше — лучше", "#6B7280", 11.5); DockPanel.SetDock(h2, Dock.Right); hd.Children.Add(h2);
+                var h2 = TB(proto.Neutral ? Loc.T("для сведения") : proto.HigherBetter ? Loc.T("↑ больше — лучше") : Loc.T("↓ меньше — лучше"), "#6B7280", 11.5); DockPanel.SetDock(h2, Dock.Right); hd.Children.Add(h2);
                 hd.Children.Add(TB(proto.Group + " · " + proto.Title, "#E6E8EC", 13.5, FontWeights.SemiBold));
                 sp.Children.Add(hd);
                 Metric first = null, prev = null;
@@ -1591,8 +1614,8 @@ namespace TuneKit
                     {
                         track.Child = new Border { Height = 14, CornerRadius = new CornerRadius(4), HorizontalAlignment = HorizontalAlignment.Left, Background = B(colors[k % colors.Length]), Width = Math.Max(3, 230 * v.Value / max) };
                         txt.Text = v.Format();
-                        string tip = st[k].Name + "\nПрогоны: " + string.Join(" / ", v.Runs.Select(x => x.ToString("0.##", Ru)));
-                        if (first == null) { dl.Text = "база"; first = v; }
+                        string tip = st[k].Name + Loc.T("\nПрогоны: ") + string.Join(" / ", v.Runs.Select(x => x.ToString("0.##", Ru)));
+                        if (first == null) { dl.Text = Loc.T("база"); first = v; }
                         else
                         {
                             var c = Measures.Compare(first, v);
@@ -1600,14 +1623,14 @@ namespace TuneKit
                             {
                                 dl.Text = (c.Verdict == "same" ? "≈ " : "") + Measures.Pct(c.Pct);
                                 dl.Foreground = B(c.Verdict == "better" ? "#4ADE80" : c.Verdict == "worse" ? "#F87171" : "#9AA3AF");
-                                tip += "\nК замеру 1: " + Measures.Pct(c.Pct) + " (погрешность ±" + c.Noise.ToString("0.0", Ru) + " %)";
-                                if (prev != null) { var c2 = Measures.Compare(prev, v); if (c2 != null) tip += "\nК прошлому замеру: " + Measures.Pct(c2.Pct) + (c2.Verdict == "same" ? " — в пределах погрешности" : ""); }
-                                if (c.Verdict == "same") tip += "\n≈ разница меньше погрешности — изменения нет";
+                                tip += Loc.T("\nК замеру 1: ") + Measures.Pct(c.Pct) + Loc.T(" (погрешность ±") + c.Noise.ToString("0.0", Ru) + " %)";
+                                if (prev != null) { var c2 = Measures.Compare(prev, v); if (c2 != null) tip += Loc.T("\nК прошлому замеру: ") + Measures.Pct(c2.Pct) + (c2.Verdict == "same" ? Loc.T(" — в пределах погрешности") : ""); }
+                                if (c.Verdict == "same") tip += Loc.T("\n≈ разница меньше погрешности — изменения нет");
                             }
                         }
                         row.ToolTip = tip; prev = v;
                     }
-                    else { txt.Text = "нет данных"; txt.Foreground = B("#6B7280"); }
+                    else { txt.Text = Loc.T("нет данных"); txt.Foreground = B("#6B7280"); }
                     row.Children.Add(track); row.Children.Add(txt); row.Children.Add(dl);
                     sp.Children.Add(row);
                 }
@@ -1620,19 +1643,19 @@ namespace TuneKit
                 var card = new Border { Background = B("#181B21"), BorderBrush = B(colors[k % colors.Length]), BorderThickness = new Thickness(3, 1, 1, 1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 0, 0, 8) };
                 var sp = new StackPanel();
                 var hd = new DockPanel();
-                var del = new Button { Content = "Удалить", Tag = s.Id, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(8, 0, 0, 0) };
+                var del = new Button { Content = Loc.T("Удалить"), Tag = s.Id, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(8, 0, 0, 0) };
                 del.Click += (o, e) => RemoveMeasure((string)((Button)o).Tag);
                 DockPanel.SetDock(del, Dock.Right); hd.Children.Add(del);
                 hd.Children.Add(TB((k + 1) + ". " + s.Name + "   ·   " + s.Time, "#E6E8EC", 14, FontWeights.SemiBold));
                 sp.Children.Add(hd);
                 Action<string, string, double> add = (text, color, size) => { var t = TB(text, color, size); t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(0, 4, 0, 0); sp.Children.Add(t); };
-                if (!string.IsNullOrEmpty(s.Note)) add("Заметка: " + s.Note, "#C9CED6", 12.5);
-                if (!string.IsNullOrEmpty(s.Hogs)) add("⚠ При замере в фоне работали: " + s.Hogs + " — результаты этого этапа менее точные.", "#FBBF24", 12.5);
+                if (!string.IsNullOrEmpty(s.Note)) add(Loc.T("Заметка: ") + s.Note, "#C9CED6", 12.5);
+                if (!string.IsNullOrEmpty(s.Hogs)) add(Loc.T("⚠ При замере в фоне работали: ") + s.Hogs + Loc.T(" — результаты этого этапа менее точные."), "#FBBF24", 12.5);
                 if (p != null)
                 {
                     var chg = Measures.CompareState(p.State, s.State);
-                    add(chg.Count > 0 ? "Что изменилось с замера " + k + ":\n" + string.Join("\n", chg.Select(x => "  • " + x))
-                        : "Настройки, которые видит TuneKit, с замера " + k + " не менялись (изменения в BIOS — PBO, Curve Optimizer — Windows не видит; запишите их в заметку).", "#C9CED6", 12.5);
+                    add(chg.Count > 0 ? Loc.T("Что изменилось с замера ") + k + ":\n" + string.Join("\n", chg.Select(x => "  • " + x))
+                        : Loc.T("Настройки, которые видит TuneKit, с замера ") + k + Loc.T(" не менялись (изменения в BIOS — PBO, Curve Optimizer — Windows не видит; запишите их в заметку)."), "#C9CED6", 12.5);
                     var good = new List<string>(); var bad = new List<string>();
                     var pm = p.All();
                     foreach (var m in s.All())
@@ -1640,12 +1663,12 @@ namespace TuneKit
                         var c = Measures.Compare(pm.FirstOrDefault(x => x.Key == m.Key), m); if (c == null) continue;
                         if (c.Verdict == "better") good.Add(m.Title + " " + Measures.Pct(c.Pct)); else if (c.Verdict == "worse") bad.Add(m.Title + " " + Measures.Pct(c.Pct));
                     }
-                    var parts = new List<string>(); if (good.Count > 0) parts.Add("лучше: " + string.Join(", ", good)); if (bad.Count > 0) parts.Add("хуже: " + string.Join(", ", bad));
-                    add("Итог к замеру " + k + ": " + (parts.Count > 0 ? string.Join("   ·   ", parts) : "остальное — в пределах погрешности, заметной разницы нет"),
+                    var parts = new List<string>(); if (good.Count > 0) parts.Add(Loc.T("лучше: ") + string.Join(", ", good)); if (bad.Count > 0) parts.Add(Loc.T("хуже: ") + string.Join(", ", bad));
+                    add(Loc.T("Итог к замеру ") + k + ": " + (parts.Count > 0 ? string.Join("   ·   ", parts) : Loc.T("остальное — в пределах погрешности, заметной разницы нет")),
                         bad.Count > 0 && good.Count == 0 ? "#F87171" : good.Count > 0 ? "#4ADE80" : "#9AA3AF", 12.5);
                 }
-                else add("Базовый замер — с ним сравниваются все следующие.", "#9AA3AF", 12.5);
-                if (s.Game == null) add("Игра не записана: «Датчики» → «Записать игровую сессию» (одна и та же сцена каждый раз) — FPS добавится к последнему замеру.", "#6B7280", 12);
+                else add(Loc.T("Базовый замер — с ним сравниваются все следующие."), "#9AA3AF", 12.5);
+                if (s.Game == null) add(Loc.T("Игра не записана: «Датчики» → «Записать игровую сессию» (одна и та же сцена каждый раз) — FPS добавится к последнему замеру."), "#6B7280", 12);
                 card.Child = sp;
                 PanelMeasStages.Children.Add(card);
             }
@@ -1655,35 +1678,35 @@ namespace TuneKit
         {
             var st = Measures.Load(); var s = st.FirstOrDefault(x => x.Id == id);
             if (s == null) return;
-            if (!Ask("Удалить замер «" + s.Name + "» (" + s.Time + ")? Это нельзя отменить.", "TuneKit — замеры")) return;
-            if (!Ask("Точно удалить замер «" + s.Name + "»? Вернуть его будет невозможно.", "TuneKit — замеры", MessageBoxImage.Warning)) return;
+            if (!Ask(Loc.T("Удалить замер «") + s.Name + "» (" + s.Time + Loc.T(")? Это нельзя отменить."), Loc.T("TuneKit — замеры"))) return;
+            if (!Ask(Loc.T("Точно удалить замер «") + s.Name + Loc.T("»? Вернуть его будет невозможно."), Loc.T("TuneKit — замеры"), MessageBoxImage.Warning)) return;
             st.Remove(s); Measures.Save(st); ShowMeasures();
         }
 
         async void StartMeasure()
         {
-            if (bench != null && bench.Running) { bench.Cancel = true; TxtMeasState.Text = "Останавливаю…"; return; }
+            if (bench != null && bench.Running) { bench.Cancel = true; TxtMeasState.Text = Loc.T("Останавливаю…"); return; }
             if (measPending != null) return;
-            if (activeTest != null) { Say("Сейчас идёт тест на вкладке «2. Тесты» — дождитесь его окончания.", "TuneKit — замеры"); return; }
-            if (tm5 != null && !tm5.Done) { Say("Сейчас идёт TestMem5 — дождитесь его окончания.", "TuneKit — замеры"); return; }
-            if (info == null) { Say("Дождитесь окончания сканирования системы.", "TuneKit — замеры"); return; }
-            string name = (TxtMeasName.Text ?? "").Trim(); if (name.Length == 0) name = "Этап " + (Measures.Load().Count + 1);
-            TxtMeasState.Text = "Проверяю, что работает в фоне…"; SetStatus("Замер: проверка фона");
+            if (activeTest != null) { Say(Loc.T("Сейчас идёт тест на вкладке «2. Тесты» — дождитесь его окончания."), Loc.T("TuneKit — замеры")); return; }
+            if (tm5 != null && !tm5.Done) { Say(Loc.T("Сейчас идёт TestMem5 — дождитесь его окончания."), Loc.T("TuneKit — замеры")); return; }
+            if (info == null) { Say(Loc.T("Дождитесь окончания сканирования системы."), Loc.T("TuneKit — замеры")); return; }
+            string name = (TxtMeasName.Text ?? "").Trim(); if (name.Length == 0) name = Loc.T("Этап ") + (Measures.Load().Count + 1);
+            TxtMeasState.Text = Loc.T("Проверяю, что работает в фоне…"); SetStatus(Loc.T("Замер: проверка фона"));
             BtnMeasure.IsEnabled = false;
             var hogs = await Task.Run(() => Measures.BackgroundHogs(2000));
             BtnMeasure.IsEnabled = true;
             var warn = new List<string>();
-            if (hogs.Count > 0) warn.Add("В фоне грузят процессор: " + string.Join(", ", hogs.Take(5).Select(h => h.Key + " — " + h.Value + " %")) + ".");
-            try { if (Util.Wmi("SELECT BatteryStatus FROM Win32_Battery").Any(b => Util.L(b, "BatteryStatus") == 1)) warn.Add("Ноутбук работает от батареи — подключите зарядку, иначе процессор будет медленнее."); } catch { }
-            if (warn.Count > 0 && !Ask(string.Join("\n", warn) + "\n\nРезультат будет занижен и неточен. Закройте их и нажмите «Нет», затем снова «Сделать замер».\nНажмите «Да», чтобы замерить всё равно.", "TuneKit — замеры", MessageBoxImage.Warning))
-            { TxtMeasState.Text = "Замер отменён — закройте лишние программы и запустите снова."; SetStatus("Замер отменён"); return; }
+            if (hogs.Count > 0) warn.Add(Loc.T("В фоне грузят процессор: ") + string.Join(", ", hogs.Take(5).Select(h => h.Key + " — " + h.Value + " %")) + ".");
+            try { if (Util.Wmi("SELECT BatteryStatus FROM Win32_Battery").Any(b => Util.L(b, "BatteryStatus") == 1)) warn.Add(Loc.T("Ноутбук работает от батареи — подключите зарядку, иначе процессор будет медленнее.")); } catch { }
+            if (warn.Count > 0 && !Ask(string.Join("\n", warn) + Loc.T("\n\nРезультат будет занижен и неточен. Закройте их и нажмите «Нет», затем снова «Сделать замер».\nНажмите «Да», чтобы замерить всё равно."), Loc.T("TuneKit — замеры"), MessageBoxImage.Warning))
+            { TxtMeasState.Text = Loc.T("Замер отменён — закройте лишние программы и запустите снова."); SetStatus(Loc.T("Замер отменён")); return; }
             measPending = new MeasPending { Name = name, Note = (TxtMeasNote.Text ?? "").Trim(), Hogs = string.Join(", ", hogs.Select(h => h.Key + " " + h.Value + " %")) };
-            BtnMeasure.Content = "■ Остановить";
+            BtnMeasure.Content = Loc.T("■ Остановить");
             // тайминги могли поменяться в BIOS — сначала считываем их (если ZenTimings доступен), потом тест
             string zt = Tools.ToolPath("ZenTimings");
             if (zenSupported && isAdmin && zt != null && zen == null)
             {
-                TxtMeasState.Text = "Шаг 0: считываю тайминги памяти (ZenTimings откроется и закроется сам)…";
+                TxtMeasState.Text = Loc.T("Шаг 0: считываю тайминги памяти (ZenTimings откроется и закроется сам)…");
                 zen = new ZenReader(); zen.Start(zt); BtnZenRead.IsEnabled = false;
             }
         }
@@ -1695,9 +1718,9 @@ namespace TuneKit
             if (bench == null)
             {
                 if (zen != null) return;   // ждём ZenTimings
-                TxtMeasState.Text = "Собираю настройки системы…"; SetStatus("Замер: настройки системы");
+                TxtMeasState.Text = Loc.T("Собираю настройки системы…"); SetStatus(Loc.T("Замер: настройки системы"));
                 try { p.State = Measures.State(info, lastZen, optRows.Select(r => r.Item).ToList(), mon); }
-                catch (Exception ex) { p.State = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>("Ошибка", ex.Message) }; }
+                catch (Exception ex) { p.State = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>(Loc.T("Ошибка"), ex.Message) }; }
                 bench = new Bench(); bench.Start();
                 return;
             }
@@ -1705,14 +1728,14 @@ namespace TuneKit
             MeasProg.Value = Math.Min(1.0, Math.Max(0, (b.Step - 0.5) / b.Steps));
             if (b.Running)
             {
-                TxtMeasState.Text = "Шаг " + b.Step + " из " + b.Steps + ": " + b.Status + ". Не пользуйтесь компьютером ~1 минуту.";
-                SetStatus("Замер: " + b.Status);
+                TxtMeasState.Text = Loc.T("Шаг ") + b.Step + Loc.T(" из ") + b.Steps + ": " + b.Status + Loc.T(". Не пользуйтесь компьютером ~1 минуту.");
+                SetStatus(Loc.T("Замер: ") + b.Status);
                 if (b.Phase == "cpuN" && mon != null) p.Load.Add(new[] { mon.CpuMHz, mon.CpuTemp, mon.CpuPower });
                 return;
             }
             measPending = null; bench = null;
-            BtnMeasure.Content = "▶ Сделать замер (~1,5 мин)"; MeasProg.Value = 0;
-            if (b.Phase == "cancelled") { TxtMeasState.Text = "Замер остановлен — ничего не сохранено."; SetStatus("Замер остановлен"); return; }
+            BtnMeasure.Content = Loc.T("▶ Сделать замер (~1,5 мин)"); MeasProg.Value = 0;
+            if (b.Phase == "cancelled") { TxtMeasState.Text = Loc.T("Замер остановлен — ничего не сохранено."); SetStatus(Loc.T("Замер остановлен")); return; }
             var metrics = b.Results.Select(r => new Metric { Key = r.Key, Group = r.Group, Title = r.Title, Unit = r.Unit, HigherBetter = r.HigherBetter, Runs = (r.Runs ?? new double[0]).ToList(), Value = r.Value }).ToList();
             // частота, температура и мощность ЦП во время теста всех потоков (25-й, 50-й и 75-й перцентили)
             Func<int, double[]> q = ix =>
@@ -1720,23 +1743,23 @@ namespace TuneKit
                 var s = p.Load.Select(x => x[ix]).Where(x => !double.IsNaN(x)).OrderBy(x => x).ToList();
                 return s.Count < 3 ? null : new[] { s[(int)(s.Count * 0.25)], s[s.Count / 2], s[(int)(s.Count * 0.75)] };
             };
-            var mz = q(0); if (mz != null) metrics.Add(Metric.Make("load_mhz", "Под нагрузкой", "Частота ЦП на всех ядрах", "МГц", true, mz));
-            var tt = q(1); if (tt != null) metrics.Add(Metric.Make("load_temp", "Под нагрузкой", "Температура ЦП на всех ядрах", "°C", false, tt));
-            var ww = q(2); if (ww != null) metrics.Add(Metric.Make("load_power", "Под нагрузкой", "Мощность ЦП на всех ядрах", "Вт", true, ww, true));
+            var mz = q(0); if (mz != null) metrics.Add(Metric.Make("load_mhz", Loc.T("Под нагрузкой"), Loc.T("Частота ЦП на всех ядрах"), Loc.T("МГц"), true, mz));
+            var tt = q(1); if (tt != null) metrics.Add(Metric.Make("load_temp", Loc.T("Под нагрузкой"), Loc.T("Температура ЦП на всех ядрах"), "°C", false, tt));
+            var ww = q(2); if (ww != null) metrics.Add(Metric.Make("load_power", Loc.T("Под нагрузкой"), Loc.T("Мощность ЦП на всех ядрах"), Loc.T("Вт"), true, ww, true));
             var stage = new Stage { Id = DateTime.Now.ToString("yyyyMMddHHmmss"), Name = p.Name, Note = p.Note, Time = DateTime.Now.ToString("dd.MM.yyyy HH:mm"), Hogs = p.Hogs, Errors = b.Error, Metrics = metrics, State = p.State ?? new List<KeyValuePair<string, string>>(), Threads = b.Threads, MemLatMB = b.MemLatMB };
             var all = Measures.Load(); all.Add(stage); Measures.Save(all);
             TxtMeasNote.Text = "";
             ShowMeasures();
-            TxtMeasState.Text = "✔ Замер «" + p.Name + "» сохранён." + (string.IsNullOrEmpty(b.Error) ? "" : " Часть тестов не прошла: " + b.Error.Trim()) + " Наведите на строку графика — прогоны и разница к прошлому замеру.";
-            SetStatus("Замер «" + p.Name + "» сохранён");
+            TxtMeasState.Text = Loc.T("✔ Замер «") + p.Name + Loc.T("» сохранён.") + (string.IsNullOrEmpty(b.Error) ? "" : Loc.T(" Часть тестов не прошла: ") + b.Error.Trim()) + Loc.T(" Наведите на строку графика — прогоны и разница к прошлому замеру.");
+            SetStatus(Loc.T("Замер «") + p.Name + Loc.T("» сохранён"));
         }
 
         void AddGameToLastMeasure(SessionStats s)
         {
             var st = Measures.Load(); if (st.Count == 0 || s == null || !(s.FpsAvg > 0)) return;
             var last = st[st.Count - 1];
-            string q = "Добавить результат игры к замеру «" + last.Name + "» (" + last.Time + ")?\n\nFPS средний " + Math.Round(s.FpsAvg.Value) + (s.Fps1 > 0 ? ", 1% low " + Math.Round(s.Fps1.Value) : "") + ", точек в записи: " + s.Rows + ".\n\nСравнивать FPS честно, только если каждый раз одна и та же сцена/место и те же настройки графики.";
-            if (!Ask(q, "TuneKit — замеры")) return;
+            string q = Loc.T("Добавить результат игры к замеру «") + last.Name + "» (" + last.Time + Loc.T(")?\n\nFPS средний ") + Math.Round(s.FpsAvg.Value) + (s.Fps1 > 0 ? ", 1% low " + Math.Round(s.Fps1.Value) : "") + Loc.T(", точек в записи: ") + s.Rows + Loc.T(".\n\nСравнивать FPS честно, только если каждый раз одна и та же сцена/место и те же настройки графики.");
+            if (!Ask(q, Loc.T("TuneKit — замеры"))) return;
             last.Game = s; Measures.Save(st); ShowMeasures();
         }
     }

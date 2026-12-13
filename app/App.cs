@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Reflection;
 using System.Threading;
@@ -8,7 +8,7 @@ namespace TuneKit
 {
     public static class App
     {
-        public const string Version = "2.0.2";
+        public const string Version = "2.1.0";
         public static Mutex Single;
 
         [STAThread]
@@ -16,6 +16,11 @@ namespace TuneKit
         {
             AppDomain.CurrentDomain.AssemblyResolve += ResolveEmbedded;
             try { Directory.CreateDirectory(Util.DataDir); Directory.CreateDirectory(Util.LocalDir); Directory.CreateDirectory(Util.ToolsDir); } catch { }
+            // язык интерфейса: из настроек (по умолчанию английский); самопроверка — русский или --lang xx
+            int li = Array.IndexOf(args, "--lang");
+            if (li >= 0 && li + 1 < args.Length) Loc.Set(args[li + 1]);   // на один запуск, в настройки не пишется
+            else if (Array.IndexOf(args, "--selftest") >= 0) Loc.Set("ru");
+            else Loc.Set(Settings.Load().Language);
             // самопроверка без окна работает и тогда, когда TuneKit уже открыт
             if (Array.IndexOf(args, "--selftest") >= 0) return SelfTest.Run(args);
             // тот же мьютекс, что у прежнего TuneKit: установщик закрывает/ждёт программу по нему

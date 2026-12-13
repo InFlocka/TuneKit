@@ -59,9 +59,9 @@ namespace TuneKit
         {
             if (double.IsNaN(GpuBusy) || FtAvg <= 0) return null;
             double g = GpuBusy / FtAvg;
-            if (g >= 0.9) return "видеокарта (она занята " + Math.Round(g * 100) + "% времени кадра)";
-            if (g <= 0.75 && !double.IsNaN(CpuBusy) && CpuBusy / FtAvg >= 0.85) return "процессор (видеокарта занята только " + Math.Round(g * 100) + "% времени кадра)";
-            if (g <= 0.75) return "не видеокарта (она занята " + Math.Round(g * 100) + "% времени кадра) — процессор, лимит FPS или V-Sync";
+            if (g >= 0.9) return Loc.T("видеокарта (она занята ") + Math.Round(g * 100) + Loc.T("% времени кадра)");
+            if (g <= 0.75 && !double.IsNaN(CpuBusy) && CpuBusy / FtAvg >= 0.85) return Loc.T("процессор (видеокарта занята только ") + Math.Round(g * 100) + Loc.T("% времени кадра)");
+            if (g <= 0.75) return Loc.T("не видеокарта (она занята ") + Math.Round(g * 100) + Loc.T("% времени кадра) — процессор, лимит FPS или V-Sync");
             return null;
         }
     }
@@ -107,16 +107,16 @@ namespace TuneKit
             string ver;
             string exe;
             try { exe = ExtractTool(out ver); Version = ver; }
-            catch (Exception ex) { Error = "не удалось распаковать PresentMon: " + ex.Message; return false; }
-            if (exe == null) { Error = "в этой сборке TuneKit нет PresentMon — FPS не записывается"; return false; }
-            if (!Util.IsAdmin) { Error = "FPS пишется только с правами администратора (так работает трассировка Windows)"; return false; }
+            catch (Exception ex) { Error = Loc.T("не удалось распаковать PresentMon: ") + ex.Message; return false; }
+            if (exe == null) { Error = Loc.T("в этой сборке TuneKit нет PresentMon — FPS не записывается"); return false; }
+            if (!Util.IsAdmin) { Error = Loc.T("FPS пишется только с правами администратора (так работает трассировка Windows)"); return false; }
             var psi = new ProcessStartInfo(exe, "--output_stdout --no_console_stats --session_name TuneKit_FPS --stop_existing_session")
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
                 StandardOutputEncoding = Encoding.UTF8
             };
             try { p = Process.Start(psi); }
-            catch (Exception ex) { Error = "PresentMon не запустился: " + ex.Message; return false; }
+            catch (Exception ex) { Error = Loc.T("PresentMon не запустился: ") + ex.Message; return false; }
             sw.Start();
             p.ErrorDataReceived += (s, e) => { if (!string.IsNullOrWhiteSpace(e.Data) && string.IsNullOrEmpty(Error)) Error = "PresentMon: " + e.Data.Trim(); };
             p.BeginErrorReadLine();
@@ -143,14 +143,14 @@ namespace TuneKit
             try
             {
                 string head = p.StandardOutput.ReadLine();
-                if (head == null) { if (string.IsNullOrEmpty(Error)) Error = "PresentMon сразу завершился (код " + SafeExit() + ")"; return; }
+                if (head == null) { if (string.IsNullOrEmpty(Error)) Error = Loc.T("PresentMon сразу завершился (код ") + SafeExit() + ")"; return; }
                 string[] h = head.Split(',').Select(x => x.Trim()).ToArray();
                 Func<string[], int> ix = alts => { foreach (string a in alts) { int k = Array.FindIndex(h, x => string.Equals(x, a, StringComparison.OrdinalIgnoreCase)); if (k >= 0) return k; } return -1; };
                 int cApp = ix(new[] { "Application" }), cPid = ix(new[] { "ProcessID" });
                 int cFt = ix(new[] { "MsBetweenPresents", "FrameTime" }), cDisp = ix(new[] { "MsBetweenDisplayChange" });
                 int cCpu = ix(new[] { "MsCPUBusy" }), cGpu = ix(new[] { "MsGPUBusy" });
                 int cDl = ix(new[] { "MsDisplayLatency", "MsUntilDisplayed" }), cIn = ix(new[] { "MsAllInputToPhotonLatency", "MsClickToPhotonLatency" });
-                if (cPid < 0 || cFt < 0) { Error = "PresentMon выдал неизвестный формат: " + head; return; }
+                if (cPid < 0 || cFt < 0) { Error = Loc.T("PresentMon выдал неизвестный формат: ") + head; return; }
                 string line;
                 while ((line = p.StandardOutput.ReadLine()) != null)
                 {
@@ -257,11 +257,11 @@ namespace TuneKit
             return "CPU " + string.Join(", ", parts);
         }
 
-        public static string Describe(ulong m) { return m == 0 ? "все ядра" : List(m); }
+        public static string Describe(ulong m) { return m == 0 ? Loc.T("все ядра") : List(m); }
 
         public static List<CoreSet> Build(SystemInfo info)
         {
-            var l = new List<CoreSet> { new CoreSet { Name = "Ядра: как есть (не менять)", Mask = 0 } };
+            var l = new List<CoreSet> { new CoreSet { Name = Loc.T("Ядра: как есть (не менять)"), Mask = 0 } };
             if (info == null) return l;
             int n = Math.Min(64, Math.Max(info.Threads, 1));
             ulong all = n == 64 ? ulong.MaxValue : (1UL << n) - 1;
@@ -278,9 +278,9 @@ namespace TuneKit
                 if (m == 0 || m == all || l.Any(x => x.Mask == m)) return;
                 l.Add(new CoreSet { Name = name + " — " + List(m), Mask = m });
             };
-            add("Все, кроме ядра 0", all & ~core0);
-            if (info.Threads > info.Cores) { add("По одному потоку на ядро (без SMT)", first); add("Без SMT и без ядра 0", first & ~core0); }
-            if (info.Hybrid) { add("Только P-ядра", pcores); add("Только P-ядра, без ядра 0", pcores & ~core0); }
+            add(Loc.T("Все, кроме ядра 0"), all & ~core0);
+            if (info.Threads > info.Cores) { add(Loc.T("По одному потоку на ядро (без SMT)"), first); add(Loc.T("Без SMT и без ядра 0"), first & ~core0); }
+            if (info.Hybrid) { add(Loc.T("Только P-ядра"), pcores); add(Loc.T("Только P-ядра, без ядра 0"), pcores & ~core0); }
             var l3 = L3Groups();
             if (l3.Count >= 2)
             {
@@ -288,7 +288,7 @@ namespace TuneKit
                 for (int i = 0; i < l3.Count; i++)
                 {
                     bool big = l3[i].Value == maxKb && l3.Any(x => x.Value < maxKb);
-                    add("Только кристалл " + (i + 1) + " (L3 " + l3[i].Value / 1024 + " МБ" + (big ? ", больше кэша" : "") + ")", l3[i].Key & all);
+                    add(Loc.T("Только кристалл ") + (i + 1) + " (L3 " + l3[i].Value / 1024 + Loc.T(" МБ") + (big ? Loc.T(", больше кэша") : "") + ")", l3[i].Key & all);
                 }
             }
             return l;

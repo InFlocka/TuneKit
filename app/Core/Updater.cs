@@ -14,8 +14,9 @@ namespace TuneKit
     public class Settings
     {
         public bool AutoUpdate { get; set; }
+        public string Language { get; set; }
         public Dictionary<string, bool> Choices { get; set; }
-        public Settings() { AutoUpdate = true; Choices = new Dictionary<string, bool>(); }
+        public Settings() { AutoUpdate = true; Language = Loc.Default; Choices = new Dictionary<string, bool>(); }
 
         static string FileName { get { return Path.Combine(Util.LocalDir, "settings.json"); } }
         static string ChoicesFile { get { return Path.Combine(Util.DataDir, "choices.json"); } }
@@ -29,6 +30,7 @@ namespace TuneKit
                 {
                     var d = Tools.Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(FileName).TrimStart('﻿'));
                     object v; if (d.TryGetValue("AutoUpdate", out v) && v is bool) s.AutoUpdate = (bool)v;
+                    if (d.TryGetValue("Language", out v) && v is string && Loc.Known((string)v)) s.Language = (string)v;
                 }
             }
             catch { }
@@ -44,11 +46,11 @@ namespace TuneKit
 
         public void Save()
         {
-            try { File.WriteAllText(FileName, Tools.Json.Serialize(new Dictionary<string, object> { { "AutoUpdate", AutoUpdate } }), new UTF8Encoding(false)); } catch { }
+            try { File.WriteAllText(FileName, Tools.Json.Serialize(new Dictionary<string, object> { { "AutoUpdate", AutoUpdate }, { "Language", Language } }), new UTF8Encoding(false)); } catch { }
             try { File.WriteAllText(ChoicesFile, Tools.Json.Serialize(Choices), new UTF8Encoding(true)); } catch { }
         }
 
-        public static string ChoiceKey(string prefix, string title) { return prefix + "|" + Regex.Replace(title, @"\s*\(\d+ шт\.\)", "").Trim(); }
+        public static string ChoiceKey(string prefix, string title) { return prefix + "|" + Regex.Replace(Loc.BackDeep(title), @"\s*\(\d+ шт\.\)", "").Trim(); }
         public bool Initial(string key, bool def) { bool v; return Choices.TryGetValue(key, out v) ? v : def; }
     }
 
@@ -60,7 +62,7 @@ namespace TuneKit
     /// </summary>
     public static class Updater
     {
-        public const string Repo = "InFlocka/TuneKit";
+        public const string Repo = "unp1uggedd/TuneKit";
         public const string AppId = "{8C4D2B0E-6F1A-4E57-9B3C-2A7D5E9F1C40}";
         public static UpdateInfo Current;
         static bool applied;
@@ -89,7 +91,7 @@ namespace TuneKit
         {
             string test = Environment.GetEnvironmentVariable("TUNEKIT_UPDATE_TEST");
             if (!string.IsNullOrEmpty(test) && File.Exists(test))
-                return Task.FromResult(Current = new UpdateInfo { State = "ready", Version = "проверочное", Path = test });
+                return Task.FromResult(Current = new UpdateInfo { State = "ready", Version = Loc.T("проверочное"), Path = test });
             return Task.Run(() => Current = Check());
         }
 
@@ -101,7 +103,7 @@ namespace TuneKit
                 using (var w = Tools.Web()) rel = Tools.Json.Deserialize<Dictionary<string, object>>(w.DownloadString("https://api.github.com/repos/" + Repo + "/releases/latest"));
                 string ver = rel["tag_name"].ToString().TrimStart('v', 'V');
                 Version nv, cv;
-                if (!System.Version.TryParse(ver, out nv) || !System.Version.TryParse(App.Version, out cv)) return new UpdateInfo { State = "error", Error = "непонятный номер версии: " + ver };
+                if (!System.Version.TryParse(ver, out nv) || !System.Version.TryParse(App.Version, out cv)) return new UpdateInfo { State = "error", Error = Loc.T("непонятный номер версии: ") + ver };
                 if (nv <= cv) return new UpdateInfo { State = "latest", Version = ver };
                 var assets = ((ArrayList)rel["assets"]).Cast<Dictionary<string, object>>().ToList();
                 var a = assets.FirstOrDefault(x => (string)x["name"] == "TuneKit-Setup.exe");
@@ -110,11 +112,11 @@ namespace TuneKit
                 string outp = Path.Combine(Dir, "TuneKit-Setup-" + ver + ".exe");
                 string want;
                 using (var w = Tools.Web()) want = Regex.Match(Encoding.UTF8.GetString(w.DownloadData((string)s["browser_download_url"])), @"\b[0-9a-fA-F]{64}\b").Value.ToLowerInvariant();
-                if (want.Length == 0) return new UpdateInfo { State = "error", Version = ver, Error = "в выпуске нет контрольной суммы" };
+                if (want.Length == 0) return new UpdateInfo { State = "error", Version = ver, Error = Loc.T("в выпуске нет контрольной суммы") };
                 if (!(File.Exists(outp) && Tools.Sha256(outp) == want))
                 {
                     using (var w = Tools.Web()) w.DownloadFile((string)a["browser_download_url"], outp + ".part");
-                    if (Tools.Sha256(outp + ".part") != want) { File.Delete(outp + ".part"); return new UpdateInfo { State = "error", Version = ver, Error = "контрольная сумма не совпала — файл удалён" }; }
+                    if (Tools.Sha256(outp + ".part") != want) { File.Delete(outp + ".part"); return new UpdateInfo { State = "error", Version = ver, Error = Loc.T("контрольная сумма не совпала — файл удалён") }; }
                     if (File.Exists(outp)) File.Delete(outp);
                     File.Move(outp + ".part", outp);
                 }
@@ -143,7 +145,7 @@ namespace TuneKit
                 if (!File.Exists(w)) w = "winget.exe";
                 int code;
                 string o = Util.Run(w, "install --id namazso.PawnIO -e --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity", 600000, out code);
-                return "код " + code + "\n" + o;
+                return Loc.T("код ") + code + "\n" + o;
             });
         }
     }

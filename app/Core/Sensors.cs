@@ -23,7 +23,7 @@ namespace TuneKit
         static Thread worker;
         static volatile bool stop;
         static Computer pc;
-        public static volatile string Status = "не запущены";
+        public static volatile string Status = Loc.T("не запущены");
         public static volatile bool Ready;
         public static volatile bool DriverMissing;
         public static string GpuName = "", CpuName = "", PmTable = "", GpuPowerLabel = "";
@@ -46,7 +46,7 @@ namespace TuneKit
         public static void Start()
         {
             if (worker != null) return;
-            stop = false; Ready = false; DriverMissing = false; Status = "запускаются…";
+            stop = false; Ready = false; DriverMissing = false; Status = Loc.T("запускаются…");
             smu = null; getPm = null; pmBroken = false; PmTable = "";
             lock (lk) { last = Empty(); }
             worker = new Thread(Run);
@@ -67,7 +67,7 @@ namespace TuneKit
         {
             try
             {
-                Status = "запускаются…";
+                Status = Loc.T("запускаются…");
                 pc = new Computer();
                 pc.IsCpuEnabled = true;
                 pc.IsGpuEnabled = true;
@@ -78,7 +78,7 @@ namespace TuneKit
             catch (Exception ex)
             {
                 LastError = ex.GetType().Name + ": " + ex.Message;
-                Status = "не запустились: " + ex.Message;
+                Status = Loc.T("не запустились: ") + ex.Message;
                 return;
             }
             int n = 0;
@@ -91,8 +91,8 @@ namespace TuneKit
                 {
                     double[] s = Snapshot();
                     DriverMissing = double.IsNaN(s[0]) && double.IsNaN(s[1]) && !PawnIoInstalled();
-                    Status = !double.IsNaN(s[0]) || !double.IsNaN(s[1]) ? "работают"
-                           : DriverMissing ? "нет драйвера PawnIO" : "процессор не отдаёт данные";
+                    Status = !double.IsNaN(s[0]) || !double.IsNaN(s[1]) ? Loc.T("работают")
+                           : DriverMissing ? Loc.T("нет драйвера PawnIO") : Loc.T("процессор не отдаёт данные");
                     Ready = true;   // после Status: интерфейс не должен увидеть Ready со старым «запускаются…»
                 }
                 int ms = 1000 - (int)(DateTime.UtcNow - t0).TotalMilliseconds;
@@ -207,15 +207,15 @@ namespace TuneKit
         {
             StringBuilder sb = new StringBuilder();
             Computer c = pc;
-            if (c == null) return "датчики не запущены";
+            if (c == null) return Loc.T("датчики не запущены");
             foreach (IHardware h in c.Hardware)
             {
                 sb.AppendLine("[" + h.HardwareType + "] " + h.Name);
                 foreach (ISensor s in h.Sensors)
                     if (s.Value.HasValue) sb.AppendLine("  " + s.SensorType + " | " + s.Name + " = " + s.Value.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
             }
-            sb.AppendLine("PM table: " + PmTable + (pmBroken ? " (лимиты PBO не читаются)" : "") + (PmHead.Length > 0 ? "; [0..9] = " + PmHead : ""));
-            if (LastError.Length > 0) sb.AppendLine("Последняя ошибка: " + LastError);
+            sb.AppendLine("PM table: " + PmTable + (pmBroken ? Loc.T(" (лимиты PBO не читаются)") : "") + (PmHead.Length > 0 ? "; [0..9] = " + PmHead : ""));
+            if (LastError.Length > 0) sb.AppendLine(Loc.T("Последняя ошибка: ") + LastError);
             return sb.ToString();
         }
     }

@@ -24,12 +24,12 @@ AppName=TuneKit
 AppVersion={#AppVer}
 AppVerName=TuneKit {#AppVer}
 AppPublisher=TuneKit
-AppPublisherURL=https://github.com/InFlocka/TuneKit
-AppSupportURL=https://github.com/InFlocka/TuneKit/issues
-AppUpdatesURL=https://github.com/InFlocka/TuneKit/releases
+AppPublisherURL=https://github.com/unp1uggedd/TuneKit
+AppSupportURL=https://github.com/unp1uggedd/TuneKit/issues
+AppUpdatesURL=https://github.com/unp1uggedd/TuneKit/releases
 VersionInfoVersion={#AppVer4}
 VersionInfoProductName=TuneKit
-VersionInfoDescription=Установка TuneKit
+VersionInfoDescription=TuneKit Setup
 DefaultDirName={autopf}\TuneKit
 DefaultGroupName=TuneKit
 DisableProgramGroupPage=yes
@@ -51,9 +51,32 @@ CloseApplications=yes
 RestartApplications=no
 UsePreviousTasks=yes
 ShowLanguageDialog=no
+; язык установщика — по языку Windows; если такого нет среди перечисленных — английский (первый в списке)
+LanguageDetectionMethod=uilanguage
 
 [Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
+Name: "uk"; MessagesFile: "compiler:Languages\Ukrainian.isl"
+Name: "pl"; MessagesFile: "compiler:Languages\Polish.isl"
+Name: "de"; MessagesFile: "compiler:Languages\German.isl"
+
+[CustomMessages]
+en.AppComment=PC analysis, tests and tuning for gaming
+ru.AppComment=Анализ, тесты и настройка ПК для игр
+uk.AppComment=Аналіз, тести й налаштування ПК для ігор
+pl.AppComment=Analiza, testy i konfiguracja PC do gier
+de.AppComment=Analyse, Tests und Tuning des PCs für Spiele
+en.InstallingPawnIO=Installing the PawnIO sensor driver…
+ru.InstallingPawnIO=Устанавливаю драйвер датчиков PawnIO…
+uk.InstallingPawnIO=Встановлюю драйвер датчиків PawnIO…
+pl.InstallingPawnIO=Instaluję sterownik czujników PawnIO…
+de.InstallingPawnIO=PawnIO-Sensortreiber wird installiert…
+en.NeedNet48=TuneKit needs Microsoft .NET Framework 4.8, which is not installed on this computer (it is usually built into Windows 10 version 1903 and newer and into Windows 11).%n%nOpen the official Microsoft download page? After installing .NET, run the TuneKit installer again.
+ru.NeedNet48=Для TuneKit нужен Microsoft .NET Framework 4.8 — его нет на этом компьютере (обычно он уже есть в Windows 10 версии 1903 и новее и в Windows 11).%n%nОткрыть официальную страницу загрузки Microsoft? После установки .NET запустите установщик TuneKit снова.
+uk.NeedNet48=Для TuneKit потрібен Microsoft .NET Framework 4.8 — його немає на цьому комп'ютері (зазвичай він уже є в Windows 10 версії 1903 і новіших та в Windows 11).%n%nВідкрити офіційну сторінку завантаження Microsoft? Після встановлення .NET запустіть інсталятор TuneKit знову.
+pl.NeedNet48=TuneKit wymaga Microsoft .NET Framework 4.8, którego nie ma na tym komputerze (zwykle jest wbudowany w Windows 10 w wersji 1903 i nowszych oraz w Windows 11).%n%nOtworzyć oficjalną stronę pobierania Microsoft? Po zainstalowaniu .NET uruchom instalator TuneKit ponownie.
+de.NeedNet48=TuneKit benötigt Microsoft .NET Framework 4.8, das auf diesem Computer fehlt (normalerweise ist es in Windows 10 ab Version 1903 und in Windows 11 enthalten).%n%nOffizielle Microsoft-Downloadseite öffnen? Starten Sie nach der Installation von .NET das TuneKit-Setup erneut.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -65,11 +88,11 @@ Source: "..\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Cache}\PawnIO_setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedPawnIO
 
 [Icons]
-Name: "{autoprograms}\TuneKit"; Filename: "{app}\TuneKit.exe"; Comment: "Анализ, тесты и настройка ПК для игр"
+Name: "{autoprograms}\TuneKit"; Filename: "{app}\TuneKit.exe"; Comment: "{cm:AppComment}"
 Name: "{autodesktop}\TuneKit"; Filename: "{app}\TuneKit.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{tmp}\PawnIO_setup.exe"; Parameters: "-install -silent"; StatusMsg: "Устанавливаю драйвер датчиков PawnIO…"; Flags: waituntilterminated; Check: NeedPawnIO
+Filename: "{tmp}\PawnIO_setup.exe"; Parameters: "-install -silent"; StatusMsg: "{cm:InstallingPawnIO}"; Flags: waituntilterminated; Check: NeedPawnIO
 ; shellexec: TuneKit.exe требует прав администратора, а «запустить после установки» идёт от имени
 ; обычного пользователя — через ShellExecute Windows покажет запрос прав (иначе CreateProcess: код 740)
 Filename: "{app}\TuneKit.exe"; Description: "{cm:LaunchProgram,TuneKit}"; Flags: nowait postinstall skipifsilent shellexec
@@ -109,8 +132,7 @@ begin
   if not HasNet48 then
   begin
     if not WizardSilent then
-      if MsgBox('Для TuneKit нужен Microsoft .NET Framework 4.8 — его нет на этом компьютере (обычно он уже есть в Windows 10 версии 1903 и новее и в Windows 11).' + #13#10#13#10 +
-                'Открыть официальную страницу загрузки Microsoft? После установки .NET запустите установщик TuneKit снова.', mbConfirmation, MB_YESNO) = IDYES then
+      if MsgBox(CustomMessage('NeedNet48'), mbConfirmation, MB_YESNO) = IDYES then
         ShellExec('open', 'https://dotnet.microsoft.com/download/dotnet-framework/net48', '', '', SW_SHOWNORMAL, ewNoWait, code);
     Result := False;
     exit;

@@ -1,4 +1,4 @@
-// TuneKit external tools: ZenTimings (memory timings via UI Automation), TestMem5 (live progress via UI Automation),
+﻿// TuneKit external tools: ZenTimings (memory timings via UI Automation), TestMem5 (live progress via UI Automation),
 // with references UIAutomationClient, UIAutomationTypes, WindowsBase.
 using System;
 using System.Collections.Generic;
@@ -68,7 +68,7 @@ namespace TuneKit
 
         public void Start(string exe)
         {
-            Running = true; Error = null; Texts = null; Status = "Запуск ZenTimings…";
+            Running = true; Error = null; Texts = null; Status = Loc.T("Запуск ZenTimings…");
             Thread t = new Thread(delegate()
             {
                 Process started = null;
@@ -102,13 +102,13 @@ namespace TuneKit
                                     int v;
                                     if (int.TryParse(tx[i + 1], out v) && v > 0) { best = tx; break; }
                                 }
-                                Status = "Ждём, пока ZenTimings прочитает тайминги…";
+                                Status = Loc.T("Ждём, пока ZenTimings прочитает тайминги…");
                             }
                             if (best != null) break;
                         }
                         if (best != null) break;
                     }
-                    if (best == null) Error = "ZenTimings не показал тайминги за 90 секунд.";
+                    if (best == null) Error = Loc.T("ZenTimings не показал тайминги за 90 секунд.");
                     else Texts = best;
                 }
                 catch (Exception e) { Error = e.Message; }
@@ -126,7 +126,7 @@ namespace TuneKit
                         }
                         catch { }
                     }
-                    Status = Error == null ? "Готово" : "Ошибка";
+                    Status = Error == null ? Loc.T("Готово") : Loc.T("Ошибка");
                     Running = false;
                 }
             });

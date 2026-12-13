@@ -32,7 +32,7 @@ namespace TuneKit
         public string Format()
         {
             double a = Math.Abs(Value);
-            return Value.ToString(a >= 100 ? "0" : a >= 10 ? "0.0" : "0.00", CultureInfo.GetCultureInfo("ru-RU")) + " " + Unit;
+            return Value.ToString(a >= 100 ? "0" : a >= 10 ? "0.0" : "0.00", Loc.Culture) + " " + Unit;
         }
     }
 
@@ -49,9 +49,9 @@ namespace TuneKit
             var l = Metrics.ToList();
             if (Game != null)
             {
-                if (Game.FpsAvg > 0) l.Add(new Metric { Key = "fps", Group = "Игра", Title = "FPS в игре, средний", Unit = "к/с", HigherBetter = true, Runs = { Game.FpsAvg.Value }, Value = Game.FpsAvg.Value });
-                if (Game.Fps1 > 0) l.Add(new Metric { Key = "fps1", Group = "Игра", Title = "FPS в игре, 1% low", Unit = "к/с", HigherBetter = true, Runs = { Game.Fps1.Value }, Value = Game.Fps1.Value });
-                if (Game.GpuAvg > 0) l.Add(new Metric { Key = "gpu", Group = "Игра", Title = "Загрузка видеокарты в игре", Unit = "%", HigherBetter = true, Runs = { Game.GpuAvg.Value }, Value = Game.GpuAvg.Value });
+                if (Game.FpsAvg > 0) l.Add(new Metric { Key = "fps", Group = Loc.T("Игра"), Title = Loc.T("FPS в игре, средний"), Unit = Loc.T("к/с"), HigherBetter = true, Runs = { Game.FpsAvg.Value }, Value = Game.FpsAvg.Value });
+                if (Game.Fps1 > 0) l.Add(new Metric { Key = "fps1", Group = Loc.T("Игра"), Title = Loc.T("FPS в игре, 1% low"), Unit = Loc.T("к/с"), HigherBetter = true, Runs = { Game.Fps1.Value }, Value = Game.Fps1.Value });
+                if (Game.GpuAvg > 0) l.Add(new Metric { Key = "gpu", Group = Loc.T("Игра"), Title = Loc.T("Загрузка видеокарты в игре"), Unit = "%", HigherBetter = true, Runs = { Game.GpuAvg.Value }, Value = Game.GpuAvg.Value });
             }
             return l;
         }
@@ -63,13 +63,13 @@ namespace TuneKit
     public static class Measures
     {
         public static readonly string[] Presets = {
-            "Исходное состояние (ничего не применено)",
-            "После оптимизации Windows",
-            "После оптимизации + ядра для прерываний GPU/USB",
-            "После XMP/EXPO",
-            "После лимитов PBO / Curve Optimizer",
-            "После таймингов и напряжения памяти" };
-        public static readonly string[] Groups = { "Игра", "Процессор", "Под нагрузкой", "Память", "Отклик системы", "Фон Windows" };
+            Loc.T("Исходное состояние (ничего не применено)"),
+            Loc.T("После оптимизации Windows"),
+            Loc.T("После оптимизации + ядра для прерываний GPU/USB"),
+            Loc.T("После XMP/EXPO"),
+            Loc.T("После лимитов PBO / Curve Optimizer"),
+            Loc.T("После таймингов и напряжения памяти") };
+        public static readonly string[] Groups = { Loc.T("Игра"), Loc.T("Процессор"), Loc.T("Под нагрузкой"), Loc.T("Память"), Loc.T("Отклик системы"), Loc.T("Фон Windows") };
         public static readonly string[] Colors = { "#64748B", "#4F9DFF", "#34D399", "#A78BFA", "#F59E0B", "#F472B6", "#22D3EE", "#EF4444" };
 
         static string FileName { get { return Path.Combine(Util.DataDir, "measures.json"); } }
@@ -135,19 +135,19 @@ namespace TuneKit
             return new Cmp { Pct = pct, Noise = noise, Verdict = v };
         }
 
-        public static string Pct(double p) { return (p > 0 ? "+" : "") + p.ToString("0.0", CultureInfo.GetCultureInfo("ru-RU")) + " %"; }
+        public static string Pct(double p) { return (p > 0 ? "+" : "") + p.ToString("0.0", Loc.Culture) + " %"; }
 
         public static List<string> CompareState(List<KeyValuePair<string, string>> a, List<KeyValuePair<string, string>> b)
         {
             var o = new List<string>();
             if (a == null || b == null) return o;
-            var da = new Dictionary<string, string>(); foreach (var kv in a) da[kv.Key] = kv.Value;
-            var db = new Dictionary<string, string>(); foreach (var kv in b) db[kv.Key] = kv.Value;
+            var da = new Dictionary<string, string>(); foreach (var kv in a) da[Loc.BackDeep(kv.Key)] = kv.Value;
+            var db = new Dictionary<string, string>(); foreach (var kv in b) db[Loc.BackDeep(kv.Key)] = kv.Value;
             foreach (string k in db.Keys.Concat(da.Keys).Distinct())
             {
                 if (k == "Тайминги считаны") continue;
                 string x, y; da.TryGetValue(k, out x); db.TryGetValue(k, out y);
-                if ((x ?? "") != (y ?? "")) o.Add(k + ": " + (string.IsNullOrEmpty(x) ? "—" : x) + " → " + (string.IsNullOrEmpty(y) ? "—" : y));
+                if (Loc.BackDeep(x ?? "") != Loc.BackDeep(y ?? "")) o.Add(Loc.TDeep(k) + ": " + (string.IsNullOrEmpty(x) ? "—" : x) + " → " + (string.IsNullOrEmpty(y) ? "—" : y));
             }
             return o;
         }
@@ -157,30 +157,30 @@ namespace TuneKit
         {
             var s = new List<KeyValuePair<string, string>>();
             Action<string, string> add = (k, v) => s.Add(new KeyValuePair<string, string>(k, v));
-            add("План питания", i.PowerName);
-            add("HAGS", i.HAGS == 2 ? "вкл" : "выкл");
-            add("Игровой режим", i.GameMode == 0 ? "выкл" : "вкл");
-            add("Фоновая запись Xbox", i.AppCapture == 1 || i.GameDVR == 1 ? "вкл" : "выкл");
-            add("Целостность памяти (HVCI)", Util.OnOff(i.HVCI));
+            add(Loc.T("План питания"), i.PowerName);
+            add("HAGS", i.HAGS == 2 ? Loc.T("вкл") : Loc.T("выкл"));
+            add(Loc.T("Игровой режим"), i.GameMode == 0 ? Loc.T("выкл") : Loc.T("вкл"));
+            add(Loc.T("Фоновая запись Xbox"), i.AppCapture == 1 || i.GameDVR == 1 ? Loc.T("вкл") : Loc.T("выкл"));
+            add(Loc.T("Целостность памяти (HVCI)"), Util.OnOff(i.HVCI));
             var used = new HashSet<string>();
             foreach (var d in i.Irq)
             {
-                string k = "Прерывания " + d.Role + ": " + d.Name; int n = 2;
-                while (!used.Add(k)) k = "Прерывания " + d.Role + ": " + d.Name + " (" + n++ + ")";
-                add(k, (d.Cpus.Length > 0 ? string.Join(", ", d.Cpus.Select(c => "CPU " + c)) : "не задано") + ", MSI " + (d.Msi == 1 ? "да" : "нет"));
+                string k = Loc.T("Прерывания ") + d.Role + ": " + d.Name; int n = 2;
+                while (!used.Add(k)) k = Loc.T("Прерывания ") + d.Role + ": " + d.Name + " (" + n++ + ")";
+                add(k, (d.Cpus.Length > 0 ? string.Join(", ", d.Cpus.Select(c => "CPU " + c)) : Loc.T("не задано")) + ", MSI " + (d.Msi == 1 ? Loc.T("да") : Loc.T("нет")));
             }
-            add("Память, скорость", i.RamNow + " МТ/с");
+            add(Loc.T("Память, скорость"), i.RamNow + Loc.T(" МТ/с"));
             if (zen != null)
             {
-                add("Тайминги памяти", zen.Short());
-                if (zen.Get("VDIMM") != null) add("Напряжение памяти (VDIMM)", zen.Get("VDIMM"));
-                add("Тайминги считаны", zen.Time);
+                add(Loc.T("Тайминги памяти"), zen.Short());
+                if (zen.Get("VDIMM") != null) add(Loc.T("Напряжение памяти (VDIMM)"), zen.Get("VDIMM"));
+                add(Loc.T("Тайминги считаны"), zen.Time);
             }
             add("BIOS", i.BiosVersion);
-            if (i.GpuDriver.Length > 0) add("Драйвер видеокарты", i.GpuDriver);
-            if (opt != null) add("Оптимизация Windows", "сделано " + opt.Count(t => t.Done && t.Job == null) + " из " + opt.Count(t => t.Job == null) + " пунктов");
+            if (i.GpuDriver.Length > 0) add(Loc.T("Драйвер видеокарты"), i.GpuDriver);
+            if (opt != null) add(Loc.T("Оптимизация Windows"), Loc.T("сделано ") + opt.Count(t => t.Done && t.Job == null) + Loc.T(" из ") + opt.Count(t => t.Job == null) + Loc.T(" пунктов"));
             if (mon != null && !double.IsNaN(mon.PptPct) && mon.PptPct > 15 && !double.IsNaN(mon.CpuPower))
-                add("Лимит мощности PPT (по датчикам)", "≈ " + Math.Round(mon.CpuPower / (mon.PptPct / 100) / 5) * 5 + " Вт");
+                add(Loc.T("Лимит мощности PPT (по датчикам)"), "≈ " + Math.Round(mon.CpuPower / (mon.PptPct / 100) / 5) * 5 + Loc.T(" Вт"));
             return s;
         }
 
@@ -225,7 +225,7 @@ namespace TuneKit
             for (int k = 1; k < st.Count; k++)
             {
                 var chg = CompareState(st[k - 1].State, st[k].State);
-                if (chg.Count > 0) { L.Add(""); L.Add("Изменения перед замером " + (k + 1) + ":"); foreach (var c in chg) L.Add("  • " + c); }
+                if (chg.Count > 0) { L.Add(""); L.Add(Loc.T("Изменения перед замером ") + (k + 1) + ":"); foreach (var c in chg) L.Add("  • " + c); }
             }
             return string.Join("\r\n", L);
         }

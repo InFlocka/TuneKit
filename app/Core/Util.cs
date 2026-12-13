@@ -49,7 +49,7 @@ namespace TuneKit
                 case "HKLM": case "HKEY_LOCAL_MACHINE": return RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
                 case "HKCU": case "HKEY_CURRENT_USER": return RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64);
                 case "HKCR": return RegistryKey.OpenBaseKey(RegistryHive.ClassesRoot, RegistryView.Registry64);
-                default: throw new ArgumentException("неизвестный раздел реестра: " + hive);
+                default: throw new ArgumentException(Loc.T("неизвестный раздел реестра: ") + hive);
             }
         }
 
@@ -176,8 +176,8 @@ namespace TuneKit
             catch { return 0; }
         }
 
-        public static string OnOff(bool v) { return v ? "вкл" : "выкл"; }
+        public static string OnOff(bool v) { return v ? Loc.T("вкл") : Loc.T("выкл"); }
 
-        public static string F(double v, string fmt = "0") { return double.IsNaN(v) ? "—" : v.ToString(fmt, System.Globalization.CultureInfo.GetCultureInfo("ru-RU")); }
+        public static string F(double v, string fmt = "0") { return double.IsNaN(v) ? "—" : v.ToString(fmt, Loc.Culture); }
     }
 }

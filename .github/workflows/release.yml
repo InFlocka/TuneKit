@@ -57,16 +57,19 @@ jobs:
         run: |
           $zt = (Get-Content build-cache/ZenTimings.version -Raw).Trim()
           $notes = @"
-          Скачайте **TuneKit-Setup.exe** ниже и установите (Windows 10 1903+ / 11, нужен встроенный .NET Framework 4.8). TuneKit появится в «Пуске», дальше обновляется сам.
-          Без установки можно запустить **TuneKit.exe** — первое обновление поставит TuneKit как обычную программу.
+          Download **TuneKit-Setup.exe** below and install it (Windows 10 1903+ / 11, uses the built-in .NET Framework 4.8). TuneKit appears in the Start menu and then updates itself.
+          Portable: run **TuneKit.exe** without installing — the first update installs TuneKit as a normal program.
 
-          Windows может показать «Windows защитила ваш компьютер»: у программы нет платной подписи кода.
-          Нажмите «Подробнее» → «Выполнить в любом случае». Контрольные суммы SHA256 — в файлах .sha256.
+          Interface languages: English (default), Русский, Українська, Polski, Deutsch.
+          TuneKit is still in development and will keep being updated: new features and fixes arrive through auto-update.
 
-          Внутри: ZenTimings $zt (GPL-3, исходники: https://github.com/irusanov/ZenTimings/releases/tag/$zt).
-          Встроенные датчики (температура, мощность, напряжение, лимиты PBO) — LibreHardwareMonitorLib (MPL-2.0), драйвер PawnIO (GPL-2) ставит установщик.
-          FPS, время кадра и задержки в записи игровой сессии — PresentMon (Intel, MIT), встроен.
-          TestMem5 скачивается при первом запуске. Подробнее — THIRD-PARTY-NOTICES.md.
+          Windows may show "Windows protected your PC": the program has no paid code-signing certificate.
+          Click "More info" → "Run anyway". SHA256 checksums are in the .sha256 files.
+
+          Inside: ZenTimings $zt (GPL-3, sources: https://github.com/irusanov/ZenTimings/releases/tag/$zt).
+          Built-in sensors (temperature, power, voltage, PBO limits) — LibreHardwareMonitorLib (MPL-2.0); the PawnIO driver (GPL-2) is installed by the setup.
+          FPS, frame time and latency in game session recordings — PresentMon (Intel, MIT), embedded.
+          TestMem5 is downloaded on first start. Details — THIRD-PARTY-NOTICES.md.
           "@
           [IO.File]::WriteAllText("$PWD/notes.md", ($notes -replace '(?m)^ {10}', ''), [Text.UTF8Encoding]::new($false))
           gh release create "${{ github.ref_name }}" dist/TuneKit-Setup.exe dist/TuneKit-Setup.exe.sha256 dist/TuneKit.exe dist/TuneKit.exe.sha256 --title "TuneKit ${{ github.ref_name }}" --notes-file notes.md

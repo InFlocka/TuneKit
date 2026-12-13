@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -91,6 +91,36 @@ namespace TuneKit
                         ex.AppendLine((t.Key ? "ВАЖНОЕ " : "       ") + t.Title + " → рекомендуем CPU " + t.RecCpu + " (ядро " + f.CoreOfCpu(t.RecCpu) + "), отмечено: " + t.Default + " | " + t.Why);
                 }
                 return ex.ToString().TrimEnd();
+            });
+            step("Языки интерфейса: все тексты переведены", () =>
+            {
+                // Для каждого языка прогоняем те же части, что и выше, и собираем русские тексты без перевода.
+                string was = Loc.Code; var rep = new StringBuilder(); int miss = 0;
+                int enCount = Loc.Table("en").Count;
+                foreach (var lang in Loc.All.Where(a => a.Code != "ru"))
+                {
+                    var tbl = Loc.Table(lang.Code);
+                    if (tbl.Count == 0) throw new Exception("нет таблицы перевода " + lang.Code);
+                    var lost = Loc.Table("en").Keys.Where(k => !tbl.ContainsKey(k)).ToList();
+                    Loc.Set(lang.Code); Loc.Missing.Clear(); Loc.TrackMissing = true;
+                    try
+                    {
+                        if (i != null)
+                        {
+                            i.Format(); Recommendations.Format(Recommendations.For(i)); BiosGuide.Build(i);
+                            foreach (var t in Tweaks.For(i)) { var x = t.Title + t.Why + t.State; }
+                            foreach (var t in Optimize.Items(i)) { var x = t.Title + t.Status; }
+                            Measures.State(i, null, null, null);
+                        }
+                    }
+                    finally { Loc.TrackMissing = false; }
+                    miss += Loc.Missing.Count + lost.Count;
+                    rep.AppendLine(lang.Code + ": строк в таблице " + tbl.Count + " (en " + enCount + "), нет в таблице " + lost.Count + ", без перевода при работе " + Loc.Missing.Count);
+                    foreach (var m in Loc.Missing.Concat(lost).Take(30)) rep.AppendLine("   · " + m.Replace("\n", " ⏎ "));
+                }
+                Loc.Set(was);
+                if (miss > 0) throw new Exception("есть тексты без перевода:\n" + rep);
+                return rep.ToString().TrimEnd();
             });
             step("Замеры (файл)", () => Measures.Text() ?? "замеров нет");
             step("ZenTimings / TestMem5", () => "ZenTimings: " + (Tools.ToolPath("ZenTimings") ?? "нет") + "\nTestMem5 конфиги: " + string.Join(", ", Tools.Tm5Configs()));

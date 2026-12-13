@@ -1,13 +1,13 @@
 ﻿# TuneKit — обновления и драйвер встроенных датчиков.
 # Подключается из TuneKit.ps1 (dot-source) после TuneKit.Tools.ps1.
 #
-# Обновление: при запуске TuneKit в фоне спрашивает GitHub (последний выпуск InFlocka/TuneKit).
+# Обновление: при запуске TuneKit в фоне спрашивает GitHub (последний выпуск unp1uggedd/TuneKit).
 # Есть версия новее — скачивает TuneKit-Setup.exe в %LOCALAPPDATA%\TuneKit\update, сверяет SHA256
 # с файлом TuneKit-Setup.exe.sha256 из того же выпуска и показывает полосу сверху окна.
 # Установка — тихая (/VERYSILENT): по кнопке «Перезапустить и обновить» или сама при закрытии TuneKit.
 # Установщик ставит TuneKit поверх старого в ту же папку, настройки и замеры не трогает.
 
-$script:UpdRepo = 'InFlocka/TuneKit'
+$script:UpdRepo = 'unp1uggedd/TuneKit'
 $script:AppRoot = Join-Path $env:LOCALAPPDATA 'TuneKit'
 $script:UpdDir = Join-Path $script:AppRoot 'update'
 $script:SettingsFile = Join-Path $script:AppRoot 'settings.json'

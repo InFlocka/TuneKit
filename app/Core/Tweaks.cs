@@ -72,13 +72,13 @@ namespace TuneKit
         public static int IrqRank(IrqDevice d)
         {
             if (d.Role == "GPU") return 0;
-            if (d.Role == "USB") return d.HasKind("мышь") ? 1 : d.HasKind("клавиатура") ? 2 : 3;
+            if (d.Role == "USB") return d.HasKind(Loc.T("мышь")) ? 1 : d.HasKind(Loc.T("клавиатура")) ? 2 : 3;
             return Regex.IsMatch(d.Name, @"Wi-?Fi|Wireless|802\.11", RegexOptions.IgnoreCase) ? 5 : 4;
         }
 
         public static string AttachedText(IrqDevice d)
         {
-            if (d.Attached.Count == 0) return d.Role == "USB" ? "сейчас к нему ничего не подключено (или Windows не сообщает)" : "";
+            if (d.Attached.Count == 0) return d.Role == "USB" ? Loc.T("сейчас к нему ничего не подключено (или Windows не сообщает)") : "";
             return string.Join(", ", d.Attached.Select(a => a.Name + (a.Kinds.Count > 0 ? " (" + string.Join(", ", a.Kinds) + ")" : "")));
         }
 
@@ -92,13 +92,13 @@ namespace TuneKit
             bool perfName = Regex.IsMatch(i.PowerName ?? "", "Максимальн|Высок|Ultimate|High perf|Performance|Bitsum|ExitLag", RegexOptions.IgnoreCase);
             if (intel)
             {
-                rec = "Для Intel рекомендуется «Высокая производительность» или «Максимальная производительность».";
-                if (!plans.Any(p => p.Guid == HighPerf)) plans.Add(new PowerPlan { Guid = HighPerf, Name = "Высокая производительность (будет создан)" });
+                rec = Loc.T("Для Intel рекомендуется «Высокая производительность» или «Максимальная производительность».");
+                if (!plans.Any(p => p.Guid == HighPerf)) plans.Add(new PowerPlan { Guid = HighPerf, Name = Loc.T("Высокая производительность (будет создан)") });
                 target = cur == HighPerf || cur == Ultimate ? cur : HighPerf;
             }
             else
             {
-                rec = "Для Ryzen подходят «Сбалансированный» (с драйвером чипсета AMD буст работает полностью), «Высокая» и «Максимальная производительность». Менять нужно только «Экономию энергии».";
+                rec = Loc.T("Для Ryzen подходят «Сбалансированный» (с драйвером чипсета AMD буст работает полностью), «Высокая» и «Максимальная производительность». Менять нужно только «Экономию энергии».");
                 target = cur != Saver ? cur : Balanced;
             }
             if (cur == Saver || Regex.IsMatch(i.PowerName ?? "", "Эконом|Power saver", RegexOptions.IgnoreCase)) ok = false;
@@ -106,33 +106,33 @@ namespace TuneKit
             if (ok) target = cur;
             T.Add(new TweakItem
             {
-                Kind = "power", Title = "План питания", Current = i.PowerName, State = ok ? "✔ подходит для игр, менять не нужно" : "⚠ стоит сменить",
+                Kind = "power", Title = Loc.T("План питания"), Current = i.PowerName, State = ok ? Loc.T("✔ подходит для игр, менять не нужно") : Loc.T("⚠ стоит сменить"),
                 Detail = rec, Default = !ok, Ok = ok, Now = i.PowerName, Plans = plans, CurGuid = cur, Guid = target,
                 Apply = (c, t) => c.SetPowerPlan(t.CurGuid, t.Guid)
             });
             T.Add(new TweakItem
             {
-                Kind = "tweak", Title = "Аппаратное планирование GPU (HAGS)",
-                Detail = "Нужно для Frame Generation, снижает задержку. Действует после перезагрузки.", Default = i.HAGS != 2, Ok = i.HAGS == 2, Now = i.HAGS == 2 ? "включено" : "выключено", State = "включить",
+                Kind = "tweak", Title = Loc.T("Аппаратное планирование GPU (HAGS)"),
+                Detail = Loc.T("Нужно для Frame Generation, снижает задержку. Действует после перезагрузки."), Default = i.HAGS != 2, Ok = i.HAGS == 2, Now = i.HAGS == 2 ? Loc.T("включено") : Loc.T("выключено"), State = Loc.T("включить"),
                 Apply = (c, t) => c.SetReg(@"HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", 2)
             });
             T.Add(new TweakItem
             {
-                Kind = "tweak", Title = "Игровой режим Windows",
-                Detail = "Даёт игре приоритет и откладывает обновления во время игры.", Default = i.GameMode == 0, Ok = i.GameMode != 0, Now = i.GameMode == 0 ? "выключен" : "включён", State = "включить",
+                Kind = "tweak", Title = Loc.T("Игровой режим Windows"),
+                Detail = Loc.T("Даёт игре приоритет и откладывает обновления во время игры."), Default = i.GameMode == 0, Ok = i.GameMode != 0, Now = i.GameMode == 0 ? Loc.T("выключен") : Loc.T("включён"), State = Loc.T("включить"),
                 Apply = (c, t) => { c.SetReg(@"HKCU\Software\Microsoft\GameBar", "AutoGameModeEnabled", 1); c.SetReg(@"HKCU\Software\Microsoft\GameBar", "AllowAutoGameMode", 1); }
             });
             bool dvr = i.AppCapture == 1 || i.GameDVR == 1;
             T.Add(new TweakItem
             {
-                Kind = "tweak", Title = "Фоновая запись Xbox Game Bar",
-                Detail = "Постоянная запись последних минут игры отнимает ресурсы видеокарты и диска.", Default = dvr, Ok = !dvr, Now = dvr ? "включена" : "выключена", State = "выключить",
+                Kind = "tweak", Title = Loc.T("Фоновая запись Xbox Game Bar"),
+                Detail = Loc.T("Постоянная запись последних минут игры отнимает ресурсы видеокарты и диска."), Default = dvr, Ok = !dvr, Now = dvr ? Loc.T("включена") : Loc.T("выключена"), State = Loc.T("выключить"),
                 Apply = (c, t) => { c.SetReg(@"HKCU\System\GameConfigStore", "GameDVR_Enabled", 0); c.SetReg(@"HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0); }
             });
             foreach (var g in i.Irq.Where(d => d.Role == "GPU" && d.Msi != 1))
                 T.Add(new TweakItem
                 {
-                    Kind = "tweak", Title = "Режим MSI для видеокарты: " + g.Name, Detail = "Прерывания по сообщениям — меньше задержка. Действует после перезагрузки.", Default = true, Ok = false, Now = "выключен", State = "включить", Device = g,
+                    Kind = "tweak", Title = Loc.T("Режим MSI для видеокарты: ") + g.Name, Detail = Loc.T("Прерывания по сообщениям — меньше задержка. Действует после перезагрузки."), Default = true, Ok = false, Now = Loc.T("выключен"), State = Loc.T("включить"), Device = g,
                     Apply = (c, t) => c.SetReg(t.Device.Base + @"\MessageSignaledInterruptProperties", "MSISupported", 1)
                 });
             bool byScore;
@@ -149,7 +149,7 @@ namespace TuneKit
             Func<int> shareCpu = () => keyRecs.Count == 0 ? cand.Last() : keyRecs.OrderByDescending(k => k.Key).ThenBy(k => keyRecs.Count(x => i.CoreOfCpu(x.Value) == i.CoreOfCpu(k.Value))).First().Value;   // физические ядра, на которых сейчас стоят более важные устройства
             foreach (var d in devs)
             {
-                string roleName = d.Role == "GPU" ? "Видеокарта" : d.Role == "USB" ? "USB-контроллер" : "Сеть";
+                string roleName = d.Role == "GPU" ? Loc.T("Видеокарта") : d.Role == "USB" ? Loc.T("USB-контроллер") : Loc.T("Сеть");
                 bool key = IsKeyIrq(d);
                 int curCpu = d.Cpus.Length > 0 ? d.Cpus[0] : -1;
                 int curCore = curCpu >= 0 ? i.CoreOfCpu(curCpu) : -1;
@@ -162,21 +162,21 @@ namespace TuneKit
                     bool onKey = curCore >= 0 && recUsed.Contains(curCore);
                     var free = cand.Where(c => !recUsed.Contains(i.CoreOfCpu(c))).ToList();
                     recCpu = curCpu >= 0 && !onKey && curCore != 0 ? curCpu : free.Count > 0 ? free[0] : shareCpu();
-                    why = onKey ? "Сейчас делит ядро с важным устройством (видеокарта, мышь, сеть) — лучше перенести на свободное."
-                        : "На игру почти не влияет — можно не трогать. Своё ядро ему не нужно.";
+                    why = onKey ? Loc.T("Сейчас делит ядро с важным устройством (видеокарта, мышь, сеть) — лучше перенести на свободное.")
+                        : Loc.T("На игру почти не влияет — можно не трогать. Своё ядро ему не нужно.");
                 }
                 else if (curValid && !recUsed.Contains(curCore) && (!byScore || cand.Take(Math.Max(1, devs.Count)).Contains(curCpu)))
-                { recCpu = curCpu; why = "Сейчас уже правильно: своё ядро, не ядро 0 — менять не нужно."; }
+                { recCpu = curCpu; why = Loc.T("Сейчас уже правильно: своё ядро, не ядро 0 — менять не нужно."); }
                 else
                 {
                     var free = cand.Where(c => !recUsed.Contains(i.CoreOfCpu(c))).ToList();
                     recCpu = free.Count > 0 ? free[0] : shareCpu();
-                    why = curCpu < 0 ? "Сейчас Windows сама выбирает ядро (часто ядро 0, где и так много работы)." :
-                          curCore == 0 ? "Сейчас стоит на ядре 0 — там работает сама Windows." :
-                          IsECore(i, curCpu, maxEff) ? "Сейчас стоит на E-ядре — оно медленнее." :
-                          recUsed.Contains(curCore) ? "Сейчас делит физическое ядро с более важным устройством." :
-                          "По «Тесту по ядрам» есть ядро быстрее.";
-                    if (cand.Count <= recUsed.Count) why += " Свободных ядер меньше, чем устройств — менее важные делят ядро, это нормально.";
+                    why = curCpu < 0 ? Loc.T("Сейчас Windows сама выбирает ядро (часто ядро 0, где и так много работы).") :
+                          curCore == 0 ? Loc.T("Сейчас стоит на ядре 0 — там работает сама Windows.") :
+                          IsECore(i, curCpu, maxEff) ? Loc.T("Сейчас стоит на E-ядре — оно медленнее.") :
+                          recUsed.Contains(curCore) ? Loc.T("Сейчас делит физическое ядро с более важным устройством.") :
+                          Loc.T("По «Тесту по ядрам» есть ядро быстрее.");
+                    if (cand.Count <= recUsed.Count) why += Loc.T(" Свободных ядер меньше, чем устройств — менее важные делят ядро, это нормально.");
                 }
                 bool bad;
                 if (key)
@@ -190,12 +190,12 @@ namespace TuneKit
                 if (d.Role == "USB")
                 {
                     var names = d.Attached.Where(a => a.Kinds.Count > 0).Select(a => a.Name).Concat(d.Attached.Where(a => a.Kinds.Count == 0).Select(a => a.Name)).Take(3).ToList();
-                    title = names.Count > 0 ? "USB: " + string.Join(", ", names) + (d.Attached.Count > 3 ? " и ещё " + (d.Attached.Count - 3) : "") : "USB-контроллер (пусто)";
+                    title = names.Count > 0 ? "USB: " + string.Join(", ", names) + (d.Attached.Count > 3 ? Loc.T(" и ещё ") + (d.Attached.Count - 3) : "") : Loc.T("USB-контроллер (пусто)");
                 }
                 T.Add(new TweakItem
                 {
                     Kind = "irq", Title = title, Current = d.Name,
-                    Now = curCpu >= 0 ? string.Join(", ", d.Cpus.Select(c => i.FormatCpu(c))) : "не задано — решает Windows",
+                    Now = curCpu >= 0 ? string.Join(", ", d.Cpus.Select(c => i.FormatCpu(c))) : Loc.T("не задано — решает Windows"),
                     Default = bad && recCpu != curCpu, Ok = !bad, Key = key,
                     Device = d, RecCpu = recCpu, Why = why, Attached = AttachedText(d),
                     Cpu = bad || (curCpu < 0 && key) ? recCpu : curCpu < 0 ? recCpu : curCpu,   // плохой текущий выбор — сразу предлагаем рекомендуемый
@@ -213,7 +213,7 @@ namespace TuneKit
         public static string Apply(IEnumerable<TweakItem> selected)
         {
             var c = new ChangeSet(); var msg = new List<string>();
-            msg.Add(c.RestorePoint("настройка Windows"));
+            msg.Add(c.RestorePoint(Loc.T("настройка Windows")));
             foreach (var t in selected)
             {
                 try
@@ -223,8 +223,8 @@ namespace TuneKit
                 }
                 catch (Exception ex) { msg.Add("✖ " + t.Title + ": " + ex.Message); }
             }
-            msg.Add("Резервная копия: " + c.Save());
-            msg.Add("Перезагрузите ПК, чтобы изменения вступили в силу. После перезагрузки нажмите «Сканировать систему» и проверьте раздел ПРЕРЫВАНИЯ.");
+            msg.Add(Loc.T("Резервная копия: ") + c.Save());
+            msg.Add(Loc.T("Перезагрузите ПК, чтобы изменения вступили в силу. После перезагрузки нажмите «Сканировать систему» и проверьте раздел ПРЕРЫВАНИЯ."));
             return string.Join("\r\n", msg);
         }
     }

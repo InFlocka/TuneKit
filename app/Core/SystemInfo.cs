@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -122,7 +122,7 @@ namespace TuneKit
         {
             Action<string> P = progress ?? (s => { });
             var i = new SystemInfo();
-            P("процессор");
+            P(Loc.T("процессор"));
             var cpus = Util.Wmi("SELECT Name,Manufacturer,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed FROM Win32_Processor");
             if (cpus.Count > 0)
             {
@@ -150,7 +150,7 @@ namespace TuneKit
             if (Util.Wmi("SELECT Name FROM Win32_Battery").Count > 0) i.Laptop = true;
             i.Family = CpuFamily.Detect(i.CpuName);
 
-            P("плата и BIOS");
+            P(Loc.T("плата и BIOS"));
             foreach (var b in Util.Wmi("SELECT Manufacturer,Product FROM Win32_BaseBoard")) { i.BoardVendor = Util.S(b, "Manufacturer"); i.BoardModel = Util.S(b, "Product"); break; }
             foreach (var b in Util.Wmi("SELECT SMBIOSBIOSVersion,ReleaseDate FROM Win32_BIOS")) { i.BiosVersion = Util.S(b, "SMBIOSBIOSVersion"); i.BiosDate = Util.WmiDate(b, "ReleaseDate"); break; }
             string bv = i.BoardVendor;
@@ -159,7 +159,7 @@ namespace TuneKit
                 : Regex.IsMatch(bv, "Gigabyte", RegexOptions.IgnoreCase) ? "Gigabyte"
                 : Regex.IsMatch(bv, "ASRock", RegexOptions.IgnoreCase) ? "ASRock" : "Other";
 
-            P("память");
+            P(Loc.T("память"));
             long cap = 0;
             foreach (var m in Util.Wmi("SELECT BankLabel,DeviceLocator,Manufacturer,PartNumber,Capacity,Speed,ConfiguredClockSpeed,SMBIOSMemoryType FROM Win32_PhysicalMemory"))
             {
@@ -182,7 +182,7 @@ namespace TuneKit
             i.RamNow = cfg;
             if (i.RamRated.HasValue) i.XmpOn = i.RamNow >= i.RamRated.Value - 100;
 
-            P("видеокарта");
+            P(Loc.T("видеокарта"));
             var vramOf = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             const string gpuClass = @"HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
             foreach (string sk in Util.RegSubKeys(gpuClass))
@@ -228,7 +228,7 @@ namespace TuneKit
                 catch { }
             }
 
-            P("диски");
+            P(Loc.T("диски"));
             foreach (var d in Util.Wmi("SELECT * FROM MSFT_PhysicalDisk", @"root\Microsoft\Windows\Storage"))
             {
                 var di = new DiskInfo
@@ -267,7 +267,7 @@ namespace TuneKit
             P("Windows");
             foreach (var o in Util.Wmi("SELECT Caption,BuildNumber,FreePhysicalMemory,LastBootUpTime FROM Win32_OperatingSystem"))
             {
-                i.Os = Util.S(o, "Caption") + " (сборка " + Util.S(o, "BuildNumber") + ")";
+                i.Os = Util.S(o, "Caption") + Loc.T(" (сборка ") + Util.S(o, "BuildNumber") + ")";
                 int b; int.TryParse(Util.S(o, "BuildNumber"), out b); i.OsBuild = b;
                 i.FreeRamGB = Math.Round(Util.L(o, "FreePhysicalMemory") / 1048576.0, 1);
                 i.LastBoot = Util.WmiDate(o, "LastBootUpTime");
@@ -283,7 +283,7 @@ namespace TuneKit
                 try { var run = g["SecurityServicesRunning"] as Array; if (run != null) foreach (object x in run) if (Convert.ToInt32(x) == 2) i.HVCI = true; } catch { }
             }
 
-            P("журналы событий");
+            P(Loc.T("журналы событий"));
             long ms7 = 7L * 24 * 3600 * 1000;
             string tc = "TimeCreated[timediff(@SystemTime) <= " + ms7 + "]";
             i.Whea = Util.CountEvents("System", "*[System[Provider[@Name='Microsoft-Windows-WHEA-Logger'] and " + tc + "]]");
@@ -291,7 +291,7 @@ namespace TuneKit
             i.Unexpected = Util.CountEvents("System", "*[System[(EventID=6008) and " + tc + "]]");
             i.AppCrash = Util.CountEvents("Application", "*[System[Provider[@Name='Application Error'] and (EventID=1000) and " + tc + "]]");
 
-            P("прерывания");
+            P(Loc.T("прерывания"));
             i.Irq = ReadIrq();
             i.ScannedAt = DateTime.Now;
             return i;
@@ -358,7 +358,7 @@ namespace TuneKit
                 List<string> l; if (!deps.TryGetValue(c, out l)) deps[c] = l = new List<string>();
                 l.Add(d);
             }
-            var kindOf = new Dictionary<string, string> { { "Mouse", "мышь" }, { "Keyboard", "клавиатура" }, { "MEDIA", "звук" }, { "AudioEndpoint", "звук" }, { "Camera", "камера" }, { "Image", "камера" }, { "Bluetooth", "Bluetooth" }, { "DiskDrive", "накопитель" }, { "Net", "сеть" } };
+            var kindOf = new Dictionary<string, string> { { "Mouse", Loc.T("мышь") }, { "Keyboard", Loc.T("клавиатура") }, { "MEDIA", Loc.T("звук") }, { "AudioEndpoint", Loc.T("звук") }, { "Camera", Loc.T("камера") }, { "Image", Loc.T("камера") }, { "Bluetooth", "Bluetooth" }, { "DiskDrive", Loc.T("накопитель") }, { "Net", Loc.T("сеть") } };
             foreach (var dev in usb)
             {
                 List<string> ids; if (!deps.TryGetValue(dev.Id, out ids)) continue;
@@ -453,31 +453,33 @@ namespace TuneKit
             return r.ToArray();
         }
 
-        public string FormatCpu(int c) { return "CPU " + c + " (ядро " + CoreOfCpu(c) + ")"; }
+        public string FormatCpu(int c) { return "CPU " + c + Loc.T(" (ядро ") + CoreOfCpu(c) + ")"; }
 
         // ---------- текст для вкладки «Анализ» ----------
+        static string Lb(string ru) { return (Loc.T(ru) + "  ").PadRight(12); }
+
         public string Format()
         {
             var L = new List<string>();
-            L.Add("ПРОЦЕССОР   " + CpuName);
-            L.Add("            " + Cores + " ядер / " + Threads + " потоков" + (Hybrid ? " (гибридный: P- и E-ядра)" : "") + ", база " + BaseMHz + " МГц, семейство " + Family.Gen + (Family.X3D ? " X3D" : "") + (Laptop ? ", ноутбук" : ""));
-            L.Add("ПЛАТА       " + BoardVendor + " " + BoardModel + ", BIOS " + BiosVersion + (BiosDate.HasValue ? " от " + BiosDate.Value.ToString("dd.MM.yyyy") : ""));
-            string xmp = !XmpOn.HasValue ? "номинал по маркировке не распознан" : XmpOn.Value ? "по маркировке " + RamRated + " → XMP/EXPO включён" : "по маркировке " + RamRated + " → XMP/EXPO ВЫКЛЮЧЕН";
-            L.Add("ПАМЯТЬ      " + RamGB + " ГБ " + RamType + ", модулей " + RamModules.Count + ", сейчас " + RamNow + " МТ/с, " + xmp);
-            foreach (var m in RamModules) L.Add("            " + m.Slot + ": " + m.Vendor + " " + m.Part + " " + m.GB + " ГБ");
-            L.Add("ВИДЕОКАРТА  " + GpuName + (GpuVramMB > 0 ? ", " + Math.Round(GpuVramMB / 1024.0) + " ГБ" : "") + (GpuDriver.Length > 0 ? ", драйвер " + GpuDriver : "") + (ReBar.HasValue ? ", Resizable BAR: " + Util.OnOff(ReBar.Value) : ""));
+            L.Add(Lb("ПРОЦЕССОР") + CpuName);
+            L.Add("            " + Cores + Loc.T(" ядер / ") + Threads + Loc.T(" потоков") + (Hybrid ? Loc.T(" (гибридный: P- и E-ядра)") : "") + Loc.T(", база ") + BaseMHz + Loc.T(" МГц, семейство ") + Family.Gen + (Family.X3D ? " X3D" : "") + (Laptop ? Loc.T(", ноутбук") : ""));
+            L.Add(Lb("ПЛАТА") + BoardVendor + " " + BoardModel + ", BIOS " + BiosVersion + (BiosDate.HasValue ? Loc.T(" от ") + BiosDate.Value.ToString("dd.MM.yyyy") : ""));
+            string xmp = !XmpOn.HasValue ? Loc.T("номинал по маркировке не распознан") : XmpOn.Value ? Loc.T("по маркировке ") + RamRated + Loc.T(" → XMP/EXPO включён") : Loc.T("по маркировке ") + RamRated + Loc.T(" → XMP/EXPO ВЫКЛЮЧЕН");
+            L.Add(Lb("ПАМЯТЬ") + RamGB + Loc.T(" ГБ ") + RamType + Loc.T(", модулей ") + RamModules.Count + Loc.T(", сейчас ") + RamNow + Loc.T(" МТ/с, ") + xmp);
+            foreach (var m in RamModules) L.Add("            " + m.Slot + ": " + m.Vendor + " " + m.Part + " " + m.GB + Loc.T(" ГБ"));
+            L.Add(Lb("ВИДЕОКАРТА") + GpuName + (GpuVramMB > 0 ? ", " + Math.Round(GpuVramMB / 1024.0) + Loc.T(" ГБ") : "") + (GpuDriver.Length > 0 ? Loc.T(", драйвер ") + GpuDriver : "") + (ReBar.HasValue ? ", Resizable BAR: " + Util.OnOff(ReBar.Value) : ""));
             foreach (var d in Disks)
-                L.Add("ДИСК        " + d.Name + " (" + d.Bus + ", " + d.GB + " ГБ): " + d.Health + ", " + (d.Wear.HasValue ? "износ " + d.Wear + "%" : "износ н/д") + (d.Temp.HasValue ? ", " + d.Temp + " °C" : ""));
-            foreach (var v in Volumes) L.Add("            " + v.Letter + ": свободно " + v.FreeGB + " из " + v.SizeGB + " ГБ (" + v.FreePct + "%)");
-            L.Add("WINDOWS     " + Os + ", свободно ОЗУ " + FreeRamGB + " ГБ");
-            L.Add("            план питания: " + PowerName);
-            L.Add("            HAGS: " + (HAGS == 2 ? "вкл" : "выкл") + ", игровой режим: " + (GameMode == 0 ? "выкл" : "вкл") + ", запись в фоне: " + (AppCapture == 1 || GameDVR == 1 ? "вкл" : "выкл"));
-            L.Add("            VBS: " + Util.OnOff(VBS) + ", целостность памяти (HVCI): " + Util.OnOff(HVCI));
-            L.Add("ПРЕРЫВАНИЯ");
+                L.Add(Lb("ДИСК") + d.Name + " (" + d.Bus + ", " + d.GB + Loc.T(" ГБ): ") + d.Health + ", " + (d.Wear.HasValue ? Loc.T("износ ") + d.Wear + "%" : Loc.T("износ н/д")) + (d.Temp.HasValue ? ", " + d.Temp + " °C" : ""));
+            foreach (var v in Volumes) L.Add("            " + v.Letter + Loc.T(": свободно ") + v.FreeGB + Loc.T(" из ") + v.SizeGB + Loc.T(" ГБ (") + v.FreePct + "%)");
+            L.Add("WINDOWS     " + Os + Loc.T(", свободно ОЗУ ") + FreeRamGB + Loc.T(" ГБ"));
+            L.Add(Loc.T("            план питания: ") + PowerName);
+            L.Add("            HAGS: " + (HAGS == 2 ? Loc.T("вкл") : Loc.T("выкл")) + Loc.T(", игровой режим: ") + (GameMode == 0 ? Loc.T("выкл") : Loc.T("вкл")) + Loc.T(", запись в фоне: ") + (AppCapture == 1 || GameDVR == 1 ? Loc.T("вкл") : Loc.T("выкл")));
+            L.Add("            VBS: " + Util.OnOff(VBS) + Loc.T(", целостность памяти (HVCI): ") + Util.OnOff(HVCI));
+            L.Add(Loc.T("ПРЕРЫВАНИЯ"));
             foreach (var d in Irq)
-                L.Add("            [" + d.Role + "] " + d.Name + ": " + (d.Cpus.Length > 0 ? string.Join(", ", d.Cpus.Select(c => "CPU " + c)) : "не задано (решает Windows)") + ", MSI: " + (d.Msi == 1 ? "да" : "нет/н/д"));
-            L.Add("СОБЫТИЯ за 7 дней: WHEA " + Whea + ", Kernel-Power 41: " + KP41 + ", неожиданные выключения (6008): " + Unexpected + ", сбои программ (1000): " + AppCrash);
-            if (LastBoot.HasValue) L.Add("Последняя загрузка: " + LastBoot.Value.ToString("dd.MM.yyyy HH:mm"));
+                L.Add("            [" + d.Role + "] " + d.Name + ": " + (d.Cpus.Length > 0 ? string.Join(", ", d.Cpus.Select(c => "CPU " + c)) : Loc.T("не задано (решает Windows)")) + ", MSI: " + (d.Msi == 1 ? Loc.T("да") : Loc.T("нет/н/д")));
+            L.Add(Loc.T("СОБЫТИЯ за 7 дней: WHEA ") + Whea + ", Kernel-Power 41: " + KP41 + Loc.T(", неожиданные выключения (6008): ") + Unexpected + Loc.T(", сбои программ (1000): ") + AppCrash);
+            if (LastBoot.HasValue) L.Add(Loc.T("Последняя загрузка: ") + LastBoot.Value.ToString("dd.MM.yyyy HH:mm"));
             return string.Join("\r\n", L);
         }
     }

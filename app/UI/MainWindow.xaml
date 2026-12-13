@@ -137,6 +137,10 @@
         </Border>
         <TextBlock DockPanel.Dock="Left" Text="TuneKit" FontWeight="SemiBold" FontSize="14" Margin="10,0,6,0" VerticalAlignment="Center"/>
         <TextBlock x:Name="TxtVer" DockPanel.Dock="Left" Foreground="#6B7380" VerticalAlignment="Center"/>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+          <TextBlock Text="&#xE774;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="#8B93A1" VerticalAlignment="Center" Margin="0,0,6,0"/>
+          <ComboBox x:Name="CmbLang" Width="118" Margin="0" ToolTip="Язык интерфейса"/>
+        </StackPanel>
         <TextBlock x:Name="TxtHead" DockPanel.Dock="Right" Foreground="#6B7380" VerticalAlignment="Center" Margin="12,0,0,0"/>
         <Border x:Name="UpdBar" DockPanel.Dock="Right" Visibility="Collapsed" Background="#13301F" BorderBrush="#24553A" BorderThickness="1" CornerRadius="6" Padding="10,3">
           <StackPanel Orientation="Horizontal">
@@ -427,6 +431,12 @@
               <TextBlock Text="Настройки" FontSize="20" FontWeight="SemiBold"/>
               <TextBlock Text="Версия, обновления и встроенные датчики." TextWrapping="Wrap" Foreground="#8B93A1" Margin="0,3,0,0"/>
             </StackPanel>
+            <GroupBox Header="Язык">
+              <StackPanel>
+                <TextBlock Text="Язык интерфейса. После выбора TuneKit перезапустится." TextWrapping="Wrap" Foreground="#9AA3AF" Margin="0,0,0,8"/>
+                <ComboBox x:Name="CmbLang2" Width="200" HorizontalAlignment="Left" Margin="0"/>
+              </StackPanel>
+            </GroupBox>
             <GroupBox Header="Обновления">
               <StackPanel>
                 <TextBlock x:Name="TxtAbout" TextWrapping="Wrap" Margin="0,0,0,8"/>

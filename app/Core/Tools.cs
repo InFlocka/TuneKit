@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -63,13 +63,14 @@ namespace TuneKit
     {
         public static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
 
-        public static readonly string[][] ZenGroups = {
-            new[] { "Частоты", "MCLK", "FCLK", "UCLK" },
-            new[] { "Основные", "tCL", "tRCDRD", "tRCDWR", "tRP", "tRAS", "tRC", "Cmd2T", "GDM" },
-            new[] { "Вторичные", "tRFC", "tRFC (ns)", "tRRDS", "tRRDL", "tFAW", "tWTRS", "tWTRL", "tWR", "tRTP", "tCWL", "tREFI" },
-            new[] { "Третичные", "tRDRDSCL", "tWRWRSCL", "tRDWR", "tWRRD", "tRDRDSC", "tRDRDSD", "tRDRDDD", "tWRWRSC", "tWRWRSD", "tWRWRDD", "tCKE" },
-            new[] { "Напряжения", "VDIMM", "VSOC (SVI2)", "VDDG CCD", "VDDG IOD", "CLDO VDDP", "MEM VTT" },
-            new[] { "Сопротивления", "ProcOdt", "RttNom", "RttWr", "RttPark", "ClkDrvStr", "AddrCmdDrvStr", "CsOdtDrvStr", "CkeDrvStr" } };
+        // свойство, а не поле: поле Tools создаётся раньше, чем выбран язык (Tools.Json читает настройки)
+        public static string[][] ZenGroups { get { return new[] {
+            new[] { Loc.T("Частоты"), "MCLK", "FCLK", "UCLK" },
+            new[] { Loc.T("Основные"), "tCL", "tRCDRD", "tRCDWR", "tRP", "tRAS", "tRC", "Cmd2T", "GDM" },
+            new[] { Loc.T("Вторичные"), "tRFC", "tRFC (ns)", "tRRDS", "tRRDL", "tFAW", "tWTRS", "tWTRL", "tWR", "tRTP", "tCWL", "tREFI" },
+            new[] { Loc.T("Третичные"), "tRDRDSCL", "tWRWRSCL", "tRDWR", "tWRRD", "tRDRDSC", "tRDRDSD", "tRDRDDD", "tWRWRSC", "tWRWRSD", "tWRWRDD", "tCKE" },
+            new[] { Loc.T("Напряжения"), "VDIMM", "VSOC (SVI2)", "VDDG CCD", "VDDG IOD", "CLDO VDDP", "MEM VTT" },
+            new[] { Loc.T("Сопротивления"), "ProcOdt", "RttNom", "RttWr", "RttPark", "ClkDrvStr", "AddrCmdDrvStr", "CsOdtDrvStr", "CkeDrvStr" } }; } }
 
         static readonly HashSet<string> ZenLabels = new HashSet<string> { "MCLK", "FCLK", "UCLK", "tCL", "tRCDRD", "tRCDWR", "tRP", "tRAS", "tRC", "Cmd2T", "GDM", "BGS", "BGS Alt", "PowerDown", "Capacity",
             "tRFC", "tRFC (ns)", "tRFC2", "tRFC4", "tRRDS", "tRRDL", "tFAW", "tWTRS", "tWTRL", "tWR", "tRTP", "tCWL", "tREFI", "Refresh", "tSTAG", "tMRD", "tMRDPDA",
@@ -145,7 +146,7 @@ namespace TuneKit
             using (var w = Web()) rel = Json.Deserialize<Dictionary<string, object>>(w.DownloadString("https://api.github.com/repos/" + t[0] + "/releases/latest"));
             var assets = ((System.Collections.ArrayList)rel["assets"]).Cast<Dictionary<string, object>>().ToList();
             var asset = assets.FirstOrDefault(a => Regex.IsMatch((string)a["name"], t[1]));
-            if (asset == null) throw new Exception("в выпуске " + rel["tag_name"] + " нет архива программы");
+            if (asset == null) throw new Exception(Loc.T("в выпуске ") + rel["tag_name"] + Loc.T(" нет архива программы"));
             string tmp = Path.Combine(Path.GetTempPath(), "TuneKit-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tmp);
             try
@@ -157,19 +158,19 @@ namespace TuneKit
                 object dg; if (asset.TryGetValue("digest", out dg) && dg != null && dg.ToString().StartsWith("sha256:")) want = dg.ToString().Substring(7);
                 var shaA = assets.FirstOrDefault(a => (string)a["name"] == (string)asset["name"] + ".sha256");
                 if (want == null && shaA != null)
-                    using (var w = Web()) { Match m = Regex.Match(Encoding.UTF8.GetString(w.DownloadData((string)shaA["browser_download_url"])), @"\b[0-9a-fA-F]{64}\b"); if (!m.Success) throw new Exception("не удалось прочитать контрольную сумму архива — скачивание отменено"); want = m.Value; }
-                if (want != null && !want.Equals(Sha256(file), StringComparison.OrdinalIgnoreCase)) throw new Exception("контрольная сумма архива не совпала — файл повреждён, скачивание отменено");
+                    using (var w = Web()) { Match m = Regex.Match(Encoding.UTF8.GetString(w.DownloadData((string)shaA["browser_download_url"])), @"\b[0-9a-fA-F]{64}\b"); if (!m.Success) throw new Exception(Loc.T("не удалось прочитать контрольную сумму архива — скачивание отменено")); want = m.Value; }
+                if (want != null && !want.Equals(Sha256(file), StringComparison.OrdinalIgnoreCase)) throw new Exception(Loc.T("контрольная сумма архива не совпала — файл повреждён, скачивание отменено"));
                 string outDir = Path.Combine(tmp, "x"); Directory.CreateDirectory(outDir);
                 if (file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) ZipFile.ExtractToDirectory(file, outDir);
                 else
                 {
                     string tar = Util.Sys32("tar.exe");
-                    if (!File.Exists(tar)) throw new Exception("для распаковки .7z нужен tar.exe из Windows 11");
+                    if (!File.Exists(tar)) throw new Exception(Loc.T("для распаковки .7z нужен tar.exe из Windows 11"));
                     int code; Util.Run(tar, "-xf \"" + file + "\" -C \"" + outDir + "\"", 120000, out code);
-                    if (code != 0) throw new Exception("эта версия Windows не умеет распаковывать .7z");
+                    if (code != 0) throw new Exception(Loc.T("эта версия Windows не умеет распаковывать .7z"));
                 }
                 string[] exe = Directory.GetFiles(outDir, t[3], SearchOption.AllDirectories);
-                if (exe.Length == 0) throw new Exception("в архиве нет " + t[3]);
+                if (exe.Length == 0) throw new Exception(Loc.T("в архиве нет ") + t[3]);
                 string src = Path.GetDirectoryName(exe[0]), dest = Path.Combine(Util.ToolsDir, t[2]);
                 foreach (string f in Directory.GetFiles(src, "*", SearchOption.AllDirectories))
                 {
@@ -235,40 +236,40 @@ namespace TuneKit
             {
                 if (ddr5)
                 {
-                    if (Math.Abs(mclk.Value - uclk.Value) < 5) n.Add("✔ UCLK = MCLK (" + (int)mclk + " МГц) — контроллер памяти в режиме 1:1. FCLK " + (int)fclk + " МГц (для DDR5 он независимый; обычно 2000–2100 МГц).");
-                    else n.Add("⚠ UCLK (" + (int)uclk + ") ≠ MCLK (" + (int)mclk + ") — контроллер памяти в режиме 1:2, задержки выше. На DDR5 до ~6000–6400 МТ/с обычно можно UCLK = MCLK (в BIOS: UCLK DIV1 MODE = UCLK=MEMCLK).");
+                    if (Math.Abs(mclk.Value - uclk.Value) < 5) n.Add("✔ UCLK = MCLK (" + (int)mclk + Loc.T(" МГц) — контроллер памяти в режиме 1:1. FCLK ") + (int)fclk + Loc.T(" МГц (для DDR5 он независимый; обычно 2000–2100 МГц)."));
+                    else n.Add("⚠ UCLK (" + (int)uclk + ") ≠ MCLK (" + (int)mclk + Loc.T(") — контроллер памяти в режиме 1:2, задержки выше. На DDR5 до ~6000–6400 МТ/с обычно можно UCLK = MCLK (в BIOS: UCLK DIV1 MODE = UCLK=MEMCLK)."));
                 }
-                else if (Math.Abs(mclk.Value - fclk.Value) < 5 && Math.Abs(mclk.Value - uclk.Value) < 5) n.Add("✔ Частоты синхронны 1:1:1 (MCLK = FCLK = UCLK = " + (int)mclk + " МГц) — так и нужно для Ryzen с DDR4.");
-                else n.Add("⚠ Частоты не синхронны: MCLK " + (int)mclk + ", FCLK " + (int)fclk + ", UCLK " + (int)uclk + ". Для Ryzen 3000/5000 с DDR4 лучше FCLK = MCLK (обычно до 1800–1900 МГц) и UCLK = MCLK.");
+                else if (Math.Abs(mclk.Value - fclk.Value) < 5 && Math.Abs(mclk.Value - uclk.Value) < 5) n.Add(Loc.T("✔ Частоты синхронны 1:1:1 (MCLK = FCLK = UCLK = ") + (int)mclk + Loc.T(" МГц) — так и нужно для Ryzen с DDR4."));
+                else n.Add(Loc.T("⚠ Частоты не синхронны: MCLK ") + (int)mclk + ", FCLK " + (int)fclk + ", UCLK " + (int)uclk + Loc.T(". Для Ryzen 3000/5000 с DDR4 лучше FCLK = MCLK (обычно до 1800–1900 МГц) и UCLK = MCLK."));
             }
-            if (s.Get("GDM") == "Enabled") n.Add("• GDM включён (" + s.Get("Cmd2T") + "): стабильнее, особенно с нечётным tCL. Выключать — только вместе с 2T или тонкой настройкой сопротивлений.");
+            if (s.Get("GDM") == "Enabled") n.Add(Loc.T("• GDM включён (") + s.Get("Cmd2T") + Loc.T("): стабильнее, особенно с нечётным tCL. Выключать — только вместе с 2T или тонкой настройкой сопротивлений."));
             double? tcl = s.Num("tCL");
-            if (tcl.HasValue && mclk.HasValue) n.Add("• Первичная задержка tCL: " + Math.Round(tcl.Value * 1000 / mclk.Value, 2).ToString(CultureInfo.GetCultureInfo("ru-RU")) + " нс.");
+            if (tcl.HasValue && mclk.HasValue) n.Add(Loc.T("• Первичная задержка tCL: ") + Math.Round(tcl.Value * 1000 / mclk.Value, 2).ToString(Loc.Culture) + Loc.T(" нс."));
             double? rfcns = s.Num("tRFC (ns)"), rfc = s.Num("tRFC");
             if (rfc.HasValue && mclk.HasValue && !rfcns.HasValue) rfcns = rfc * 1000 / mclk;
             if (rfcns.HasValue && mclk.HasValue && rfc.HasValue)
             {
-                string cur = "tRFC = " + (int)rfc + " (" + Math.Round(rfcns.Value) + " нс)";
+                string cur = "tRFC = " + (int)rfc + " (" + Math.Round(rfcns.Value) + Loc.T(" нс)");
                 if (ddr5)
-                    n.Add(rfcns > 250 ? "⬇ " + cur + " — это заводское значение (JEDEC ~295 нс). Обычно его можно снижать; сколько — зависит от чипов памяти (оценка: Hynix A/M-die 160–200 нс, Samsung/Micron — выше). Снижайте шагами по 20–40 тактов с TestMem5 после каждого шага."
-                                      : "✔ " + cur + " — уже подтянут. Дальше — только маленькими шагами с тестом.");
+                    n.Add(rfcns > 250 ? "⬇ " + cur + Loc.T(" — это заводское значение (JEDEC ~295 нс). Обычно его можно снижать; сколько — зависит от чипов памяти (оценка: Hynix A/M-die 160–200 нс, Samsung/Micron — выше). Снижайте шагами по 20–40 тактов с TestMem5 после каждого шага.")
+                                      : "✔ " + cur + Loc.T(" — уже подтянут. Дальше — только маленькими шагами с тестом."));
                 else if (rfcns > 330)
                 {
                     int target = (int)(Math.Round(322 * mclk.Value / 1000 / 2) * 2);
-                    n.Add("⬇ " + cur + " — большой запас (заводские 350 нс). Осторожный первый шаг: tRFC = " + target + " (≈322 нс), затем TestMem5. Это оценка, а не гарантия: предел зависит от чипов (примерно: Hynix/Micron 16 Гбит 260–320 нс, Samsung B-die 160–200 нс).");
+                    n.Add("⬇ " + cur + Loc.T(" — большой запас (заводские 350 нс). Осторожный первый шаг: tRFC = ") + target + Loc.T(" (≈322 нс), затем TestMem5. Это оценка, а не гарантия: предел зависит от чипов (примерно: Hynix/Micron 16 Гбит 260–320 нс, Samsung B-die 160–200 нс)."));
                 }
-                else if (rfcns > 250) n.Add("✔ " + cur + " — уже подтянут. Ниже — только с тестом после каждого шага.");
-                else n.Add("✔ " + cur + " — очень плотно (уровень B-die).");
+                else if (rfcns > 250) n.Add("✔ " + cur + Loc.T(" — уже подтянут. Ниже — только с тестом после каждого шага."));
+                else n.Add("✔ " + cur + Loc.T(" — очень плотно (уровень B-die)."));
             }
             double? vdimm = s.Num("VDIMM");
             if (vdimm.HasValue)
             {
                 double vmax = ddr5 ? 1.45 : 1.5;
-                n.Add(vdimm > vmax ? "⚠ VDIMM " + vdimm + " В — высоко для повседневной работы (обычно до " + (ddr5 ? "1,40–1,45" : "1,45–1,50") + " В с хорошим обдувом)." : "• VDIMM " + vdimm + " В.");
+                n.Add(vdimm > vmax ? "⚠ VDIMM " + vdimm + Loc.T(" В — высоко для повседневной работы (обычно до ") + (ddr5 ? "1,40–1,45" : "1,45–1,50") + Loc.T(" В с хорошим обдувом).") : "• VDIMM " + vdimm + Loc.T(" В."));
             }
             double? vsoc = s.Num("VSOC (SVI2)") ?? s.Num("VSOC");
-            if (vsoc.HasValue) { double smax = ddr5 ? 1.3 : 1.2; if (vsoc > smax) n.Add("⚠ VSOC " + vsoc + " В — выше " + smax.ToString("0.0#", CultureInfo.GetCultureInfo("ru-RU")) + " В на этом поколении Ryzen держать не стоит."); }
-            n.Add("Порядок: меняйте один параметр за раз → TestMem5 (Extreme @ anta777, 0 ошибок) → «Считать тайминги» → следующий шаг.");
+            if (vsoc.HasValue) { double smax = ddr5 ? 1.3 : 1.2; if (vsoc > smax) n.Add("⚠ VSOC " + vsoc + Loc.T(" В — выше ") + smax.ToString("0.0#", Loc.Culture) + Loc.T(" В на этом поколении Ryzen держать не стоит.")); }
+            n.Add(Loc.T("Порядок: меняйте один параметр за раз → TestMem5 (Extreme @ anta777, 0 ошибок) → «Считать тайминги» → следующий шаг."));
             return n;
         }
 
@@ -297,8 +298,8 @@ namespace TuneKit
         public static Tm5Run StartTm5(string config)
         {
             string exe = ToolPath("TM5");
-            if (exe == null) throw new Exception("TestMem5 не найден.");
-            if (Process.GetProcessesByName("TM5").Length > 0) throw new Exception("TestMem5 уже запущен — закройте его окно или дождитесь окончания.");
+            if (exe == null) throw new Exception(Loc.T("TestMem5 не найден."));
+            if (Process.GetProcessesByName("TM5").Length > 0) throw new Exception(Loc.T("TestMem5 уже запущен — закройте его окно или дождитесь окончания."));
             string dir = Path.GetDirectoryName(exe), log = Path.Combine(dir, "Log.txt");
             var p = Process.Start(new ProcessStartInfo(exe, "Config File=\"" + config + "\"") { WorkingDirectory = dir, UseShellExecute = true });
             return new Tm5Run { Process = p, Log = log, Config = config, Started = DateTime.Now };

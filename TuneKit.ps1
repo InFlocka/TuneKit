@@ -2159,7 +2159,7 @@ $ui.BtnHwinfo.Add_Click({
             'nodriver' { Start-DriverInstall; $ui.BtnHwinfo.Content = 'Устанавливаю…'; return }
             'noadmin' { if ($env:TUNEKIT_EXE) { Start-Process -FilePath $env:TUNEKIT_EXE }; $win.Close(); return }
         }
-        if ($ui.BtnHwinfo.Content -eq 'Скачать TuneKit') { Start-Process 'https://github.com/InFlocka/TuneKit/releases/latest'; return }
+        if ($ui.BtnHwinfo.Content -eq 'Скачать TuneKit') { Start-Process 'https://github.com/unp1uggedd/TuneKit/releases/latest'; return }
         $ui.Tabs.SelectedIndex = 8; Show-SensorReport
     })
 
@@ -2212,7 +2212,7 @@ $ui.TxtAbout.Text = "TuneKit $Version. " + $(if ($script:InstallDir) { "Уста
 $ui.ChkAutoUpd.IsChecked = (Get-TkSettings).AutoUpdate
 $ui.ChkAutoUpd.Add_Click({ $st = Get-TkSettings; $st.AutoUpdate = [bool]$ui.ChkAutoUpd.IsChecked; Save-TkSettings $st; if ($st.AutoUpdate) { Start-UpdateCheck } })
 $ui.BtnCheckUpd.Add_Click({ Start-UpdateCheck -Manual })
-$ui.BtnReleases.Add_Click({ Start-Process 'https://github.com/InFlocka/TuneKit/releases' })
+$ui.BtnReleases.Add_Click({ Start-Process 'https://github.com/unp1uggedd/TuneKit/releases' })
 $ui.BtnUpd.Add_Click({ if (Invoke-UpdateInstall -Relaunch) { $win.Close() } })
 $ui.BtnDriver.Add_Click({ Start-DriverInstall; $ui.BtnDriver.Content = 'Устанавливаю…' })
 function Show-SensorReport {

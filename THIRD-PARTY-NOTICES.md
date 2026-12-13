@@ -1,33 +1,32 @@
-# Сторонние программы в TuneKit
+# Third-party components in TuneKit
 
-## PresentMon — встроен в TuneKit.exe
+## PresentMon — embedded in TuneKit.exe
 
-- Автор: Intel Corporation ([GameTechDev/PresentMon](https://github.com/GameTechDev/PresentMon))
-- Лицензия: MIT. Полный текст с уведомлением об авторских правах лежит рядом с программой: `%LOCALAPPDATA%\TuneKit\tools\PresentMon\LICENSE.txt`.
-- Нужен для записи кадров игры (FPS, время кадра, задержки). TuneKit не изменяет PresentMon: в exe лежит официальный файл выпуска, SHA256 сверяется при сборке.
+- Author: Intel Corporation ([GameTechDev/PresentMon](https://github.com/GameTechDev/PresentMon))
+- License: MIT. The full text with the copyright notice is placed next to the program: `%LOCALAPPDATA%\TuneKit\tools\PresentMon\LICENSE.txt`.
+- Used to record game frames (FPS, frame time, latency). TuneKit does not modify PresentMon: the exe contains the official release file, its SHA256 is verified during the build.
 
-## ZenTimings — встроен в TuneKit.exe
+## ZenTimings — embedded in TuneKit.exe
 
-- Автор: Ivan Rusanov ([irusanov/ZenTimings](https://github.com/irusanov/ZenTimings))
-- Лицензия: GNU General Public License v3.0. Полный текст лежит рядом с программой: `%LOCALAPPDATA%\TuneKit\tools\ZenTimings\LICENSE`. Там же лицензии компонентов: InpOut (`InpOut.LICENSE.txt`) и PawnIO (`PawnIO.LICENSE.txt`).
-- Исходный код: <https://github.com/irusanov/ZenTimings>. Встроенная версия записана в `%LOCALAPPDATA%\TuneKit\tools\ZenTimings\.tunekit-bundled`, а её исходники — на странице выпуска с тем же тегом: `https://github.com/irusanov/ZenTimings/releases/tag/<версия>`.
-- TuneKit не изменяет ZenTimings. В exe лежит официальный архив выпуска, контрольная сумма SHA256 проверяется при сборке.
+- Author: Ivan Rusanov ([irusanov/ZenTimings](https://github.com/irusanov/ZenTimings))
+- License: GNU General Public License v3.0. The full text is placed next to the program: `%LOCALAPPDATA%\TuneKit\tools\ZenTimings\LICENSE`, together with the licenses of its components: InpOut (`InpOut.LICENSE.txt`) and PawnIO (`PawnIO.LICENSE.txt`).
+- Source code: <https://github.com/irusanov/ZenTimings>. The embedded version is written to `%LOCALAPPDATA%\TuneKit\tools\ZenTimings\.tunekit-bundled`; its sources are on the release page with the same tag: `https://github.com/irusanov/ZenTimings/releases/tag/<version>`.
+- TuneKit does not modify ZenTimings. The exe contains the official release archive, its SHA256 checksum is verified during the build.
 
-## TestMem5 — скачивается при первом запуске
+## TestMem5 — downloaded on first start
 
-- Автор модификации: CoolCmd ([CoolCmd/TestMem5](https://github.com/CoolCmd/TestMem5)), оригинал — Serj.
-- Лицензии на распространение у программы нет, поэтому TuneKit не встраивает её. TuneKit сам скачивает её в фоне с официальной страницы при первом запуске.
-- Конфиг «Extreme @ anta777» входит в официальный архив TestMem5. Если его нет, TuneKit кладёт свою копию.
+- Author of the modification: CoolCmd ([CoolCmd/TestMem5](https://github.com/CoolCmd/TestMem5)), original by Serj.
+- The program has no redistribution license, so TuneKit does not embed it. TuneKit downloads it in the background from the official page on first start.
+- The “Extreme @ anta777” config is part of the official TestMem5 archive. If it is missing, TuneKit adds its own copy.
 
-## LibreHardwareMonitorLib — встроена в TuneKit.exe (датчики)
+## LibreHardwareMonitorLib — embedded in TuneKit.exe (sensors)
 
-- Проект [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), лицензия Mozilla Public License 2.0.
-- Встроена библиотека из официального выпуска v0.9.6 без изменений (SHA256 архива сверяется при сборке): `LibreHardwareMonitorLib.dll` и её зависимости — HidSharp (Apache-2.0), BlackSharp.Core, DiskInfoToolkit, RAMSPDToolkit-NDD (MPL-2.0, [Blacktempel](https://github.com/Blacktempel)), System.Buffers, System.Memory, System.Numerics.Vectors, System.Runtime.CompilerServices.Unsafe (MIT, Microsoft).
-- Исходный код: <https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6>. Распаковывается в `%LOCALAPPDATA%\TuneKit\lib`.
+- Project [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), Mozilla Public License 2.0.
+- The library from the official v0.9.6 release is embedded unchanged (the archive SHA256 is verified during the build): `LibreHardwareMonitorLib.dll` and its dependencies — HidSharp (Apache-2.0), BlackSharp.Core, DiskInfoToolkit, RAMSPDToolkit-NDD (MPL-2.0, [Blacktempel](https://github.com/Blacktempel)), System.Buffers, System.Memory, System.Numerics.Vectors, System.Runtime.CompilerServices.Unsafe (MIT, Microsoft).
+- Source code: <https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6>. Unpacked to `%LOCALAPPDATA%\TuneKit\lib`.
 
-## PawnIO — драйвер датчиков, ставит установщик
+## PawnIO — sensor driver, installed by the setup
 
-- Автор: namazso ([namazso/PawnIO](https://github.com/namazso/PawnIO)), лицензия GNU GPL v2. Подписанный драйвер, через него LibreHardwareMonitor читает датчики процессора.
-- Установщик TuneKit запускает официальный `PawnIO_setup.exe` без изменений (SHA256 сверяется при сборке с GitHub), только если драйвера ещё нет. Исходники: <https://github.com/namazso/PawnIO>, установщик: <https://github.com/namazso/PawnIO.Setup>.
-- При удалении TuneKit драйвер остаётся (им могут пользоваться другие программы). Удалить его можно в «Установленных приложениях» → PawnIO.
-
+- Author: namazso ([namazso/PawnIO](https://github.com/namazso/PawnIO)), GNU GPL v2. A signed driver that LibreHardwareMonitor uses to read CPU sensors.
+- The TuneKit setup runs the official `PawnIO_setup.exe` unchanged (its SHA256 is verified against GitHub during the build), and only if the driver is not installed yet. Sources: <https://github.com/namazso/PawnIO>, installer: <https://github.com/namazso/PawnIO.Setup>.
+- When TuneKit is uninstalled, the driver stays (other programs may use it). You can remove it in “Installed apps” → PawnIO.

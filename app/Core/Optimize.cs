@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -108,7 +108,7 @@ namespace TuneKit
                 new[] { Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup), @"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder" } };
             foreach (var f in folders)
             {
-                try { foreach (var fi in new DirectoryInfo(f[0]).GetFiles()) if (!fi.Name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) o.Add(new StartupEntry { Name = fi.Name, Command = fi.FullName, Approved = f[1], Hive = "Папка" }); }
+                try { foreach (var fi in new DirectoryInfo(f[0]).GetFiles()) if (!fi.Name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) o.Add(new StartupEntry { Name = fi.Name, Command = fi.FullName, Approved = f[1], Hive = Loc.T("Папка") }); }
                 catch { }
             }
             foreach (var e in o)
@@ -140,12 +140,12 @@ namespace TuneKit
             Func<string, string, string, bool, string, bool, OptItem> job = (g, t, d, def, j, irr) => { var x = new OptItem { Group = g, Title = t, Detail = d, Default = def, Job = j, Irreversible = irr }; L.Add(x); return x; };
             bool laptop = i.Laptop, printer = HasPrinter();
 
-            string g0 = "Проверка Windows на повреждения (ничего не удаляет, идёт в фоне)";
-            job(g0, "Проверка системных файлов — SFC /scannow", "5–15 минут. Находит и восстанавливает повреждённые файлы Windows.", true, "SFC", false);
-            job(g0, "Проверка хранилища компонентов — DISM, при повреждении восстановление", "DISM /ScanHealth (5–10 мин); если найдены повреждения — /RestoreHealth (нужен интернет) и повторный SFC.", true, "DISM", false);
+            string g0 = Loc.T("Проверка Windows на повреждения (ничего не удаляет, идёт в фоне)");
+            job(g0, Loc.T("Проверка системных файлов — SFC /scannow"), Loc.T("5–15 минут. Находит и восстанавливает повреждённые файлы Windows."), true, "SFC", false);
+            job(g0, Loc.T("Проверка хранилища компонентов — DISM, при повреждении восстановление"), Loc.T("DISM /ScanHealth (5–10 мин); если найдены повреждения — /RestoreHealth (нужен интернет) и повторный SFC."), true, "DISM", false);
 
-            string g1 = "Телеметрия, реклама, Copilot";
-            add(g1, "Телеметрия Windows — минимум, без запросов отзывов", "Политики DataCollection, «персонализированные возможности» выкл. Сеть и обновления не блокируются.", true, (c, t) => RegList(c,
+            string g1 = Loc.T("Телеметрия, реклама, Copilot");
+            add(g1, Loc.T("Телеметрия Windows — минимум, без запросов отзывов"), Loc.T("Политики DataCollection, «персонализированные возможности» выкл. Сеть и обновления не блокируются."), true, (c, t) => RegList(c,
                 R(@"HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection", "AllowTelemetry", 0),
                 R(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\DataCollection", "AllowTelemetry", 0),
                 R(@"HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection", "DoNotShowFeedbackNotifications", 1),
@@ -153,7 +153,7 @@ namespace TuneKit
                 R(@"HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection", "DisableOneSettingsDownloads", 1),
                 R(@"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Privacy", "TailoredExperiencesWithDiagnosticDataEnabled", 0),
                 R(@"HKCU\SOFTWARE\Microsoft\Siuf\Rules", "NumberOfSIUFInPeriod", 0)));
-            add(g1, "Реклама: рекламный ID, советы в Пуске и на экране блокировки, автоустановка промо-приложений", "Чтобы Windows сама не ставила Candy Crush и подобное.", true, (c, t) =>
+            add(g1, Loc.T("Реклама: рекламный ID, советы в Пуске и на экране блокировки, автоустановка промо-приложений"), Loc.T("Чтобы Windows сама не ставила Candy Crush и подобное."), true, (c, t) =>
             {
                 RegList(c,
                     R(@"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\AdvertisingInfo", "Enabled", 0),
@@ -168,7 +168,7 @@ namespace TuneKit
                     "RotatingLockScreenOverlayEnabled", "SoftLandingEnabled", "SilentInstalledAppsEnabled", "PreInstalledAppsEnabled", "OemPreInstalledAppsEnabled", "ContentDeliveryAllowed" })
                     c.SetReg(@"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", v, 0);
             });
-            add(g1, "Bing в поиске Пуска, Cortana, Copilot, Recall — выключить", "Поиск в Пуске ищет только на компьютере. Боковая панель Copilot в Edge тоже выключается.", true, (c, t) => RegList(c,
+            add(g1, Loc.T("Bing в поиске Пуска, Cortana, Copilot, Recall — выключить"), Loc.T("Поиск в Пуске ищет только на компьютере. Боковая панель Copilot в Edge тоже выключается."), true, (c, t) => RegList(c,
                 R(@"HKCU\SOFTWARE\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", 1),
                 R(@"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Search", "BingSearchEnabled", 0),
                 R(@"HKLM\SOFTWARE\Policies\Microsoft\Windows\Windows Search", "AllowCortana", 0),
@@ -178,29 +178,29 @@ namespace TuneKit
                 R(@"HKCU\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", 1),
                 R(@"HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "AllowRecallEnablement", 0),
                 R(@"HKLM\SOFTWARE\Policies\Microsoft\Edge", "HubsSidebarEnabled", 0)));
-            add(g1, "Журнал действий (Timeline) — выключить", "Windows перестаёт собирать и отправлять историю действий.", true, (c, t) =>
+            add(g1, Loc.T("Журнал действий (Timeline) — выключить"), Loc.T("Windows перестаёт собирать и отправлять историю действий."), true, (c, t) =>
             { foreach (string v in new[] { "EnableActivityFeed", "PublishUserActivities", "UploadUserActivities" }) c.SetReg(@"HKLM\SOFTWARE\Policies\Microsoft\Windows\System", v, 0); });
-            add(g1, "Оптимизация доставки — только локальная сеть", "Windows не раздаёт обновления через интернет другим компьютерам (не тратит канал во время игры).", true,
+            add(g1, Loc.T("Оптимизация доставки — только локальная сеть"), Loc.T("Windows не раздаёт обновления через интернет другим компьютерам (не тратит канал во время игры)."), true,
                 (c, t) => c.SetReg(@"HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization", "DODownloadMode", 1));
-            add(g1, "Скрыть кнопки «Виджеты» и Copilot на панели задач, рекламу OneDrive в Проводнике", "Только внешний вид.", true, (c, t) => RegList(c,
+            add(g1, Loc.T("Скрыть кнопки «Виджеты» и Copilot на панели задач, рекламу OneDrive в Проводнике"), Loc.T("Только внешний вид."), true, (c, t) => RegList(c,
                 R(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "TaskbarDa", 0),
                 R(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "ShowCopilotButton", 0),
                 R(@"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "ShowSyncProviderNotifications", 0)));
 
-            string g2 = "Службы и фоновые задачи";
+            string g2 = Loc.T("Службы и фоновые задачи");
             var dis = SvcDisable.Where(s => { int? st = Util.RegInt(@"HKLM\SYSTEM\CurrentControlSet\Services\" + s, "Start"); return st.HasValue && st != 4; }).ToList();
-            add(g2, "Отключить службы телеметрии и ненужные (" + dis.Count + " шт.)", (dis.Count > 0 ? string.Join(", ", dis) : "уже отключены") + ". Нужные для игр, сети, звука, Xbox, Bluetooth, Защитника и обновлений не трогаются.", dis.Count > 0,
+            add(g2, Loc.T("Отключить службы телеметрии и ненужные (") + dis.Count + Loc.T(" шт.)"), (dis.Count > 0 ? string.Join(", ", dis) : Loc.T("уже отключены")) + Loc.T(". Нужные для игр, сети, звука, Xbox, Bluetooth, Защитника и обновлений не трогаются."), dis.Count > 0,
                 (c, t) => { foreach (string s in SvcDisable) c.SetServiceStart(s, 4); });
             var man = SvcManual.ToList();
             if (!printer) { man.Add("Spooler"); man.Add("PrintNotify"); }
             if (laptop) man.Remove("lfsvc");
             var manNow = man.Where(s => Util.RegInt(@"HKLM\SYSTEM\CurrentControlSet\Services\" + s, "Start") == 2).ToList();
-            add(g2, "Редко нужные службы — «вручную» вместо автозапуска (" + manNow.Count + " шт.)", (manNow.Count > 0 ? string.Join(", ", manNow) : "менять нечего") + ". Запустятся сами, когда понадобятся." + (printer ? " Принтер найден — диспетчер печати не трогаем." : ""), manNow.Count > 0,
+            add(g2, Loc.T("Редко нужные службы — «вручную» вместо автозапуска (") + manNow.Count + Loc.T(" шт.)"), (manNow.Count > 0 ? string.Join(", ", manNow) : Loc.T("менять нечего")) + Loc.T(". Запустятся сами, когда понадобятся.") + (printer ? Loc.T(" Принтер найден — диспетчер печати не трогаем.") : ""), manNow.Count > 0,
                 (c, t) => { foreach (string s in man) c.SetServiceStart(s, 3); });
             var allTasks = Tasks.All();
             int tasksOn = TelemetryTasks.Count(p => allTasks.Any(t => t.Item1 + t.Item2 == p && t.Item3));
             int vendorOn = allTasks.Count(t => Regex.IsMatch(t.Item2, VendorTaskRx) && t.Item3);
-            add(g2, "Фоновые задачи телеметрии Windows и NVIDIA/Adobe (" + (tasksOn + vendorOn) + " шт.)", "Сбор данных о совместимости, программа улучшения качества, отчёты об ошибках, телеметрия драйвера NVIDIA. Задачи обновлений, Защитника и обслуживания не трогаются.", tasksOn + vendorOn > 0, (c, t) =>
+            add(g2, Loc.T("Фоновые задачи телеметрии Windows и NVIDIA/Adobe (") + (tasksOn + vendorOn) + Loc.T(" шт.)"), Loc.T("Сбор данных о совместимости, программа улучшения качества, отчёты об ошибках, телеметрия драйвера NVIDIA. Задачи обновлений, Защитника и обслуживания не трогаются."), tasksOn + vendorOn > 0, (c, t) =>
             {
                 foreach (string p in TelemetryTasks) { int k = p.LastIndexOf('\\'); try { c.DisableTask(p.Substring(0, k + 1), p.Substring(k + 1)); } catch { } }
                 foreach (var x in allTasks.Where(x => Regex.IsMatch(x.Item2, VendorTaskRx))) { try { c.DisableTask(x.Item1, x.Item2); } catch { } }
@@ -208,34 +208,34 @@ namespace TuneKit
 
             foreach (var e in StartupEntries().Where(e => !e.Disabled && e.Tier != "never"))
             {
-                string why = e.Tier == "default" ? "Рекомендуется отключить: апдейтер/реклама/автозапуск браузера." : e.Tier == "ask" ? "Решите сами: программа запустится, когда вы её откроете." : "Неизвестная программа — отключайте, только если знаете, что это.";
-                var x = add(AutostartGroup, "Не запускать при старте: " + e.Name, why + "  [" + e.Hive + "] " + e.Command, e.Tier == "default",
+                string why = e.Tier == "default" ? Loc.T("Рекомендуется отключить: апдейтер/реклама/автозапуск браузера.") : e.Tier == "ask" ? Loc.T("Решите сами: программа запустится, когда вы её откроете.") : Loc.T("Неизвестная программа — отключайте, только если знаете, что это.");
+                var x = add(AutostartGroup, Loc.T("Не запускать при старте: ") + e.Name, why + "  [" + e.Hive + "] " + e.Command, e.Tier == "default",
                     (c, t) => c.SetReg(t.Data.Approved, t.Data.Name, new byte[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, RegistryValueKind.Binary));
                 x.Data = e;
             }
-            add(AutostartGroup, "Microsoft Edge: не держать в фоне и не предзагружать при входе", "Политики StartupBoost и BackgroundMode.", true, (c, t) => RegList(c,
+            add(AutostartGroup, Loc.T("Microsoft Edge: не держать в фоне и не предзагружать при входе"), Loc.T("Политики StartupBoost и BackgroundMode."), true, (c, t) => RegList(c,
                 R(@"HKLM\SOFTWARE\Policies\Microsoft\Edge", "StartupBoostEnabled", 0), R(@"HKLM\SOFTWARE\Policies\Microsoft\Edge", "BackgroundModeEnabled", 0)));
 
-            string g3 = "Игры, сеть и система";
+            string g3 = Loc.T("Игры, сеть и система");
             int? hb = Util.RegInt(@"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power", "HiberbootEnabled");
-            add(g3, "Быстрый запуск выкл" + (!laptop ? " + гибернация выкл" : ""), "Сейчас быстрый запуск: " + (hb == 0 ? "выкл" : "вкл") + ". С ним «выключение» — это полу-гибернация: драйверы и настройки прерываний не перечитываются, накапливаются сбои." + (!laptop ? " Гибернация выкл освобождает hiberfil.sys (несколько ГБ на C:)." : ""), hb != 0, (c, t) =>
+            add(g3, Loc.T("Быстрый запуск выкл") + (!laptop ? Loc.T(" + гибернация выкл") : ""), Loc.T("Сейчас быстрый запуск: ") + (hb == 0 ? Loc.T("выкл") : Loc.T("вкл")) + Loc.T(". С ним «выключение» — это полу-гибернация: драйверы и настройки прерываний не перечитываются, накапливаются сбои.") + (!laptop ? Loc.T(" Гибернация выкл освобождает hiberfil.sys (несколько ГБ на C:).") : ""), hb != 0, (c, t) =>
             {
                 c.SetReg(@"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power", "HiberbootEnabled", 0);
                 if (laptop) return;
                 int? was = Util.RegInt(@"HKLM\SYSTEM\CurrentControlSet\Control\Power", "HibernateEnabled");
-                if (c.DryRun) { if (was == 1) c.Diff.Add("гибернация включена"); return; }
+                if (c.DryRun) { if (was == 1) c.Diff.Add(Loc.T("гибернация включена")); return; }
                 c.Backup.Add(new BackupItem { Type = "hibernate", Was = was == 1 });
                 Util.Run(Util.Sys32("powercfg.exe"), "/hibernate off", 20000);
             });
             int la = LastAccessValue();
-            add(g3, "Отметки последнего доступа к файлам (NTFS) — выключить", "Меньше лишних записей на SSD. Сейчас: " + la + " (1 или 3 — уже выкл).", la == 0 || la == 2, (c, t) =>
+            add(g3, Loc.T("Отметки последнего доступа к файлам (NTFS) — выключить"), Loc.T("Меньше лишних записей на SSD. Сейчас: ") + la + Loc.T(" (1 или 3 — уже выкл)."), la == 0 || la == 2, (c, t) =>
             {
                 int v = LastAccessValue();
                 if (c.DryRun) { if (v == 0 || v == 2) c.Diff.Add("disablelastaccess = " + v); return; }
                 c.Backup.Add(new BackupItem { Type = "lastaccess", Value = v < 0 ? 2 : v });
                 Util.Run(Util.Sys32("fsutil.exe"), "behavior set disablelastaccess 1", 10000);
             });
-            add(g3, "Сеть: алгоритм Нейгла выкл на активных адаптерах", "Пакеты уходят сразу, без склейки — ниже задержка в онлайн-играх.", true, (c, t) =>
+            add(g3, Loc.T("Сеть: алгоритм Нейгла выкл на активных адаптерах"), Loc.T("Пакеты уходят сразу, без склейки — ниже задержка в онлайн-играх."), true, (c, t) =>
             {
                 const string ifs = @"HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\";
                 foreach (var a in NetworkInterface.GetAllNetworkInterfaces().Where(a => a.OperationalStatus == OperationalStatus.Up && a.NetworkInterfaceType != NetworkInterfaceType.Loopback && a.NetworkInterfaceType != NetworkInterfaceType.Tunnel))
@@ -245,50 +245,50 @@ namespace TuneKit
                     c.SetReg(k, "TcpAckFrequency", 1); c.SetReg(k, "TCPNoDelay", 1); c.SetReg(k, "TcpDelAckTicks", 0);
                 }
             });
-            add(g3, "Сеть и планировщик мультимедиа: без ограничения сети, больше ЦП игре", "NetworkThrottlingIndex = выкл, SystemResponsiveness = 10.", true, (c, t) =>
+            add(g3, Loc.T("Сеть и планировщик мультимедиа: без ограничения сети, больше ЦП игре"), Loc.T("NetworkThrottlingIndex = выкл, SystemResponsiveness = 10."), true, (c, t) =>
             {
                 c.SetReg(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "NetworkThrottlingIndex", 0xffffffffu);
                 c.SetReg(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "SystemResponsiveness", 10);
             });
             string ms = Convert.ToString(Util.RegGet(@"HKCU\Control Panel\Mouse", "MouseSpeed"));
-            add(g3, "Мышь: «Повышенная точность указателя» (ускорение) — выключить", "Сейчас: " + (ms == "0" ? "выкл" : "вкл") + ". Меняет ощущение мыши — включайте, только если хотите. Применится после повторного входа.", false, (c, t) => RegList(c,
+            add(g3, Loc.T("Мышь: «Повышенная точность указателя» (ускорение) — выключить"), Loc.T("Сейчас: ") + (ms == "0" ? Loc.T("выкл") : Loc.T("вкл")) + Loc.T(". Меняет ощущение мыши — включайте, только если хотите. Применится после повторного входа."), false, (c, t) => RegList(c,
                 RS(@"HKCU\Control Panel\Mouse", "MouseSpeed", "0"), RS(@"HKCU\Control Panel\Mouse", "MouseThreshold1", "0"), RS(@"HKCU\Control Panel\Mouse", "MouseThreshold2", "0")));
 
-            string g4 = "Очистка диска (удаляет только мусор; выполняется в фоне)";
-            job(g4, "Временные файлы (старше 24 часов)", "TEMP пользователей и Windows. Свежие файлы (идущие установки) не трогаются.", true, "TEMP", true);
-            job(g4, "Кэш загрузок Windows Update и оптимизации доставки", "Уже установленные обновления не затрагиваются.", true, "WU", true);
-            job(g4, "Отчёты об ошибках, дампы памяти, старые логи CBS/DISM", "", true, "WER", true);
-            job(g4, @"Остатки установщиков драйверов (C:\NVIDIA, C:\AMD)", "", true, "GPUINST", true);
-            job(g4, "Сжатие хранилища компонентов WinSxS (DISM /StartComponentCleanup)", "5–20 минут. Удаляет заменённые версии компонентов.", true, "COMPONENTS", true);
-            add(g4, "Контроль памяти: автоочистка временных файлов раз в месяц", "Корзину и «Загрузки» не трогает.", true, (c, t) =>
+            string g4 = Loc.T("Очистка диска (удаляет только мусор; выполняется в фоне)");
+            job(g4, Loc.T("Временные файлы (старше 24 часов)"), Loc.T("TEMP пользователей и Windows. Свежие файлы (идущие установки) не трогаются."), true, "TEMP", true);
+            job(g4, Loc.T("Кэш загрузок Windows Update и оптимизации доставки"), Loc.T("Уже установленные обновления не затрагиваются."), true, "WU", true);
+            job(g4, Loc.T("Отчёты об ошибках, дампы памяти, старые логи CBS/DISM"), "", true, "WER", true);
+            job(g4, Loc.T(@"Остатки установщиков драйверов (C:\NVIDIA, C:\AMD)"), "", true, "GPUINST", true);
+            job(g4, Loc.T("Сжатие хранилища компонентов WinSxS (DISM /StartComponentCleanup)"), Loc.T("5–20 минут. Удаляет заменённые версии компонентов."), true, "COMPONENTS", true);
+            add(g4, Loc.T("Контроль памяти: автоочистка временных файлов раз в месяц"), Loc.T("Корзину и «Загрузки» не трогает."), true, (c, t) =>
             {
                 const string sp = @"HKCU\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy";
                 RegList(c, R(sp, "01", 1), R(sp, "2048", 30), R(sp, "04", 1), R(sp, "08", 0), R(sp, "32", 0));
             });
-            job(g4, "Очистить корзину", "Восстановить файлы из корзины после этого будет нельзя.", false, "RECYCLE", true);
-            job(g4, "Кэш браузеров (Chrome, Edge, Brave, Firefox, Яндекс, Opera)", "Закройте браузеры. Пароли и история не удаляются; первые заходы на сайты будут чуть медленнее.", false, "BROWSER", true);
+            job(g4, Loc.T("Очистить корзину"), Loc.T("Восстановить файлы из корзины после этого будет нельзя."), false, "RECYCLE", true);
+            job(g4, Loc.T("Кэш браузеров (Chrome, Edge, Brave, Firefox, Яндекс, Opera)"), Loc.T("Закройте браузеры. Пароли и история не удаляются; первые заходы на сайты будут чуть медленнее."), false, "BROWSER", true);
 
-            string g5 = "Встроенные приложения Windows (удаление — вернуть только переустановкой из Microsoft Store)";
+            string g5 = Loc.T("Встроенные приложения Windows (удаление — вернуть только переустановкой из Microsoft Store)");
             var names = new HashSet<string>(InstalledAppx(), StringComparer.OrdinalIgnoreCase);
-            foreach (string n in AppxSafe.Where(names.Contains)) job(g5, "Удалить: " + n, "Реклама, пробные версии, промо-игры — Windows без них работает.", true, "APPX:" + n, true);
-            foreach (string n in AppxOptional.Where(names.Contains)) job(g5, "Удалить: " + n, "Может пригодиться (почта, телефон, заметки, Teams) — удаляйте, только если не пользуетесь.", false, "APPX:" + n, true);
-            if (!L.Any(x => x.Job != null && x.Job.StartsWith("APPX:"))) L.Add(new OptItem { Group = g5, Title = "Рекламных и пробных встроенных приложений не найдено", Detail = "", Done = true });
-            if (!L.Any(x => x.Group == AutostartGroup && x.Data != null)) L.Insert(0, new OptItem { Group = AutostartGroup, Title = "Лишних программ в автозагрузке не найдено", Detail = "", Done = true });
+            foreach (string n in AppxSafe.Where(names.Contains)) job(g5, Loc.T("Удалить: ") + n, Loc.T("Реклама, пробные версии, промо-игры — Windows без них работает."), true, "APPX:" + n, true);
+            foreach (string n in AppxOptional.Where(names.Contains)) job(g5, Loc.T("Удалить: ") + n, Loc.T("Может пригодиться (почта, телефон, заметки, Teams) — удаляйте, только если не пользуетесь."), false, "APPX:" + n, true);
+            if (!L.Any(x => x.Job != null && x.Job.StartsWith("APPX:"))) L.Add(new OptItem { Group = g5, Title = Loc.T("Рекламных и пробных встроенных приложений не найдено"), Detail = "", Done = true });
+            if (!L.Any(x => x.Group == AutostartGroup && x.Data != null)) L.Insert(0, new OptItem { Group = AutostartGroup, Title = Loc.T("Лишних программ в автозагрузке не найдено"), Detail = "", Done = true });
 
             // «Уже сделано»: каждый пункт прогоняется вхолостую — только сравнение значений
             foreach (var t in L)
             {
                 if (t.Apply == null || t.Data != null) continue;
                 var dry = new ChangeSet { DryRun = true };
-                try { t.Apply(dry, t); } catch (Exception ex) { dry.Diff.Add("ошибка проверки: " + ex.Message); }
+                try { t.Apply(dry, t); } catch (Exception ex) { dry.Diff.Add(Loc.T("ошибка проверки: ") + ex.Message); }
                 if (dry.Diff.Count == 0) { t.Done = true; t.Default = false; }
-                else { t.Pending = dry.Diff; t.Status = "не сделано: осталось изменить " + dry.Diff.Count + " (наведите — что именно)"; }
+                else { t.Pending = dry.Diff; t.Status = Loc.T("не сделано: осталось изменить ") + dry.Diff.Count + Loc.T(" (наведите — что именно)"); }
             }
             foreach (var t in L)
             {
                 if (t.Done || t.Status != null) continue;
-                if (t.Job != null) t.Status = "разовое: только по кнопке «Выполнить отмеченное», можно повторять раз в 1–2 месяца";
-                else if (t.Data != null) t.Status = "сейчас запускается с Windows";
+                if (t.Job != null) t.Status = Loc.T("разовое: только по кнопке «Выполнить отмеченное», можно повторять раз в 1–2 месяца");
+                else if (t.Data != null) t.Status = Loc.T("сейчас запускается с Windows");
             }
             return L;
         }
@@ -315,8 +315,8 @@ namespace TuneKit
             {
                 Action<string> W = s => log(DateTime.Now.ToString("HH:mm:ss") + "  " + s);
                 try { JobBody(keys, W); }
-                catch (Exception ex) { W("Ошибка: " + ex.Message); }
-                W("ЗАДАНИЕ ЗАВЕРШЕНО");
+                catch (Exception ex) { W(Loc.T("Ошибка: ") + ex.Message); }
+                W(Loc.T("ЗАДАНИЕ ЗАВЕРШЕНО"));
                 done();
             });
             th.IsBackground = true;
@@ -329,33 +329,33 @@ namespace TuneKit
             string sysDrive = Path.GetPathRoot(Environment.SystemDirectory);
             long free0 = new DriveInfo(sysDrive).AvailableFreeSpace;
             DateTime cutoff = DateTime.Now.AddHours(-24);
-            W("Старт фонового задания TuneKit");
+            W(Loc.T("Старт фонового задания TuneKit"));
             Action runSfc = () =>
             {
                 int code; string o = RunUnicode(Util.Sys32("sfc.exe"), "/scannow", out code);
                 foreach (string l in Regex.Split(o.Replace("\0", ""), "[\r\n]+")) { string t = l.Trim(); if (t.Length > 0 && !Regex.IsMatch(t, @"\d+\s*%")) W(t); }
-                W("SFC завершена (код " + code + ").");
+                W(Loc.T("SFC завершена (код ") + code + ").");
             };
             Func<string, string[]> dism = a => Util.Run(Util.Sys32("dism.exe"), a, 3600000).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Where(s => s.Trim().Length > 0 && !Regex.IsMatch(s, @"\[[= ]*\d")).ToArray();
-            if (keys.Contains("SFC")) { W("--- Проверка системных файлов: SFC /scannow (5–15 мин) ---"); runSfc(); }
+            if (keys.Contains("SFC")) { W(Loc.T("--- Проверка системных файлов: SFC /scannow (5–15 мин) ---")); runSfc(); }
             if (keys.Contains("DISM"))
             {
-                W("--- Проверка хранилища компонентов: DISM /ScanHealth (5–10 мин) ---");
+                W(Loc.T("--- Проверка хранилища компонентов: DISM /ScanHealth (5–10 мин) ---"));
                 var o = dism("/Online /Cleanup-Image /ScanHealth");
                 foreach (var s in o.Skip(Math.Max(0, o.Length - 3))) W(s.Trim());
                 string txt = string.Join(" ", o);
                 if (!Regex.IsMatch(txt, "No component store corruption|не обнаружено") && Regex.IsMatch(txt, "is repairable|cannot be repaired|подлежит восстановлению|не может быть восстановлено"))
                 {
-                    W("Найдены повреждения — DISM /RestoreHealth (10–30 мин, нужен интернет)...");
+                    W(Loc.T("Найдены повреждения — DISM /RestoreHealth (10–30 мин, нужен интернет)..."));
                     var r = dism("/Online /Cleanup-Image /RestoreHealth");
                     foreach (var s in r.Skip(Math.Max(0, r.Length - 3))) W(s.Trim());
-                    W("Повторная проверка SFC после восстановления..."); runSfc();
+                    W(Loc.T("Повторная проверка SFC после восстановления...")); runSfc();
                 }
-                else W("Хранилище компонентов в порядке.");
+                else W(Loc.T("Хранилище компонентов в порядке."));
             }
             if (keys.Contains("TEMP"))
             {
-                W("--- Временные файлы ---");
+                W(Loc.T("--- Временные файлы ---"));
                 long mb = ClearOld(Path.GetTempPath(), cutoff) + ClearOld(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp"), cutoff);
                 string users = Path.Combine(sysDrive, "Users");
                 try
@@ -364,40 +364,40 @@ namespace TuneKit
                         if (!new[] { "Public", "Default", "All Users", "Default User" }.Contains(u.Name)) mb += ClearOld(Path.Combine(u.FullName, @"AppData\Local\Temp"), cutoff);
                 }
                 catch { }
-                W("Временные файлы: ~" + mb + " МБ");
+                W(Loc.T("Временные файлы: ~") + mb + Loc.T(" МБ"));
             }
             if (keys.Contains("WU"))
             {
-                W("--- Кэш Windows Update ---");
+                W(Loc.T("--- Кэш Windows Update ---"));
                 Util.Run(Util.Sys32("net.exe"), "stop wuauserv /y", 60000);
                 string wu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"SoftwareDistribution\Download");
                 long mb = ClearOld(wu, DateTime.MaxValue);
                 Util.Run(Util.Sys32("net.exe"), "start wuauserv", 60000);
-                W("Кэш Windows Update: ~" + mb + " МБ");
+                W(Loc.T("Кэш Windows Update: ~") + mb + Loc.T(" МБ"));
                 string r = Util.Run(Util.Sys32(@"WindowsPowerShell\v1.0\powershell.exe"), "-NoProfile -NonInteractive -Command \"try { Delete-DeliveryOptimizationCache -Force -ErrorAction Stop; 'ok' } catch { $_.Exception.Message.Split([char]10)[0] }\"", 120000).Trim();
-                W(r == "ok" ? "Кэш оптимизации доставки очищен" : "Кэш оптимизации доставки: " + r);
+                W(r == "ok" ? Loc.T("Кэш оптимизации доставки очищен") : Loc.T("Кэш оптимизации доставки: ") + r);
             }
             if (keys.Contains("WER"))
             {
-                W("--- Отчёты об ошибках, дампы, логи ---");
+                W(Loc.T("--- Отчёты об ошибках, дампы, логи ---"));
                 string pd = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), win = Environment.GetFolderPath(Environment.SpecialFolder.Windows), la = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
                 foreach (string d in new[] { pd + @"\Microsoft\Windows\WER\ReportQueue", pd + @"\Microsoft\Windows\WER\ReportArchive", la + @"\Microsoft\Windows\WER\ReportQueue", win + @"\Minidump", win + @"\LiveKernelReports" })
                     ClearOld(d, DateTime.MaxValue);
                 foreach (string d in new[] { win + @"\Logs\CBS", win + @"\Logs\DISM" })
                     try { foreach (var f in new DirectoryInfo(d).GetFiles("*.log")) if (f.LastWriteTime < cutoff) try { f.Delete(); } catch { } } catch { }
                 try { File.Delete(win + @"\MEMORY.DMP"); } catch { }
-                W("Готово");
+                W(Loc.T("Готово"));
             }
             if (keys.Contains("GPUINST"))
             {
-                W("--- Остатки установщиков драйверов ---");
+                W(Loc.T("--- Остатки установщиков драйверов ---"));
                 foreach (string d in new[] { sysDrive + "NVIDIA", sysDrive + "AMD", Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData) + @"\NVIDIA Corporation\Downloader" })
-                    if (Directory.Exists(d)) { try { Directory.Delete(d, true); } catch { ClearOld(d, DateTime.MaxValue); } W("удалено: " + d); }
+                    if (Directory.Exists(d)) { try { Directory.Delete(d, true); } catch { ClearOld(d, DateTime.MaxValue); } W(Loc.T("удалено: ") + d); }
             }
-            if (keys.Contains("RECYCLE")) { W("--- Корзина ---"); SHEmptyRecycleBin(IntPtr.Zero, null, 0x7); W("Корзина очищена"); }
+            if (keys.Contains("RECYCLE")) { W(Loc.T("--- Корзина ---")); SHEmptyRecycleBin(IntPtr.Zero, null, 0x7); W(Loc.T("Корзина очищена")); }
             if (keys.Contains("BROWSER"))
             {
-                W("--- Кэш браузеров ---");
+                W(Loc.T("--- Кэш браузеров ---"));
                 string la = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ad = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
                 var roots = new[] { la + @"\Google\Chrome\User Data", la + @"\Microsoft\Edge\User Data", la + @"\BraveSoftware\Brave-Browser\User Data", la + @"\Yandex\YandexBrowser\User Data" };
                 foreach (string r in roots)
@@ -405,25 +405,25 @@ namespace TuneKit
                 foreach (string r in new[] { ad + @"\Opera Software", la + @"\Opera Software" })
                     try { foreach (var p in new DirectoryInfo(r).GetDirectories()) ClearOld(Path.Combine(p.FullName, "Cache"), DateTime.MaxValue); } catch { }
                 try { foreach (var p in new DirectoryInfo(la + @"\Mozilla\Firefox\Profiles").GetDirectories()) ClearOld(Path.Combine(p.FullName, "cache2"), DateTime.MaxValue); } catch { }
-                W("Кэш браузеров очищен (файлы открытых браузеров пропущены)");
+                W(Loc.T("Кэш браузеров очищен (файлы открытых браузеров пропущены)"));
             }
             var appx = keys.Where(k => k.StartsWith("APPX:")).Select(k => k.Substring(5)).ToList();
             if (appx.Count > 0)
             {
-                W("--- Удаление встроенных приложений ---");
+                W(Loc.T("--- Удаление встроенных приложений ---"));
                 string list = string.Join(",", appx.Select(a => "'" + a.Replace("'", "''") + "'"));
-                string ps = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $prov=@(); try { $prov=@(Get-AppxProvisionedPackage -Online -ErrorAction Stop) } catch {}; foreach ($n in @(" + list + ")) { foreach ($x in @(Get-AppxPackage -AllUsers -Name $n -ErrorAction SilentlyContinue)) { try { $x | Remove-AppxPackage -AllUsers -ErrorAction Stop; \"удалено: $n\" } catch { \"не удалось удалить $n : $($_.Exception.Message.Split([char]10)[0])\" } }; foreach ($p in @($prov | ? { $_.DisplayName -eq $n })) { try { $p | Remove-AppxProvisionedPackage -Online -ErrorAction Stop | Out-Null } catch {} } }";
+                string ps = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $prov=@(); try { $prov=@(Get-AppxProvisionedPackage -Online -ErrorAction Stop) } catch {}; foreach ($n in @(" + list + ")) { foreach ($x in @(Get-AppxPackage -AllUsers -Name $n -ErrorAction SilentlyContinue)) { try { $x | Remove-AppxPackage -AllUsers -ErrorAction Stop; \"" + PsText(Loc.T("удалено: ")) + "$n\" } catch { \"" + PsText(Loc.T("не удалось удалить ")) + "$n : $($_.Exception.Message.Split([char]10)[0])\" } }; foreach ($p in @($prov | ? { $_.DisplayName -eq $n })) { try { $p | Remove-AppxProvisionedPackage -Online -ErrorAction Stop | Out-Null } catch {} } }";
                 string o = RunUtf8(Util.Sys32(@"WindowsPowerShell\v1.0\powershell.exe"), "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(ps)), 1800000);
                 foreach (string l in o.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)) W(l.Trim());
             }
             if (keys.Contains("COMPONENTS"))
             {
-                W("--- Сжатие хранилища компонентов: DISM /StartComponentCleanup (5–20 мин) ---");
+                W(Loc.T("--- Сжатие хранилища компонентов: DISM /StartComponentCleanup (5–20 мин) ---"));
                 var o = dism("/Online /Cleanup-Image /StartComponentCleanup");
                 foreach (var s in o.Skip(Math.Max(0, o.Length - 2))) W(s.Trim());
             }
             long free1 = new DriveInfo(sysDrive).AvailableFreeSpace;
-            W(string.Format("Свободно на C: было {0:N1} ГБ, стало {1:N1} ГБ (освобождено {2:N1} ГБ)", free0 / 1073741824.0, free1 / 1073741824.0, (free1 - free0) / 1073741824.0));
+            W(string.Format(Loc.T("Свободно на C: было {0:N1} ГБ, стало {1:N1} ГБ (освобождено {2:N1} ГБ)"), free0 / 1073741824.0, free1 / 1073741824.0, (free1 - free0) / 1073741824.0));
         }
 
         /// <summary>Удаляет файлы старше cutoff (рекурсивно), затем пустые папки. Возвращает МБ.</summary>
@@ -473,6 +473,8 @@ namespace TuneKit
             }
         }
 
+        // Текст для вставки в строку PowerShell в двойных кавычках: убираем символы, которые PowerShell понимает по-особому.
+        static string PsText(string t) { return t.Replace("`", "").Replace("$", "").Replace("\"", "'"); }
         static string RunUnicode(string exe, string args, out int code)
         {
             code = -1;

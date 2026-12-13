@@ -60,7 +60,7 @@ namespace TuneKit
 
         static string Show(object v)
         {
-            if (v == null) return "нет";
+            if (v == null) return Loc.T("нет");
             var b = v as byte[]; if (b != null) return string.Join(",", b);
             return v.ToString();
         }
@@ -106,7 +106,7 @@ namespace TuneKit
             int? cur = Util.RegInt(p, "Start");
             if (start == 3 && cur != 2) return false;
             if (cur == start) return false;
-            if (DryRun) { Diff.Add("служба " + name); return true; }
+            if (DryRun) { Diff.Add(Loc.T("служба ") + name); return true; }
             SetReg(p, "Start", start);
             if (start == 4) { try { using (var sc = new ServiceController(name)) if (sc.Status != ServiceControllerStatus.Stopped) sc.Stop(); } catch { } }
             return true;
@@ -116,7 +116,7 @@ namespace TuneKit
         {
             bool? en = Tasks.IsEnabled(folder, name);
             if (en != true) return false;
-            if (DryRun) { Diff.Add("задача " + name); return true; }
+            if (DryRun) { Diff.Add(Loc.T("задача ") + name); return true; }
             Tasks.SetEnabled(folder, name, false);
             Backup.Add(new BackupItem { Type = "task", Path = folder, Name = name });
             return true;
@@ -124,7 +124,7 @@ namespace TuneKit
 
         public void SetPowerPlan(string current, string target)
         {
-            if (DryRun) { if (current != target) Diff.Add("план питания"); return; }
+            if (DryRun) { if (current != target) Diff.Add(Loc.T("план питания")); return; }
             Backup.Add(new BackupItem { Type = "power", Guid = current });
             int code;
             Util.Run(Util.Sys32("powercfg.exe"), "/setactive " + target, 10000, out code);
@@ -141,7 +141,7 @@ namespace TuneKit
         public static string UndoLast()
         {
             var f = new DirectoryInfo(Util.DataDir).GetFiles("backup-*.json").OrderByDescending(x => x.Name).FirstOrDefault();
-            if (f == null) return "Резервных копий нет — откатывать нечего.";
+            if (f == null) return Loc.T("Резервных копий нет — откатывать нечего.");
             string json = File.ReadAllText(f.FullName).TrimStart('\uFEFF');
             var items = new JavaScriptSerializer().Deserialize<List<Dictionary<string, object>>>(json.TrimStart().StartsWith("{") ? "[" + json + "]" : json);
             items.Reverse();
@@ -179,7 +179,7 @@ namespace TuneKit
                 catch { }
             }
             File.Move(f.FullName, System.IO.Path.Combine(f.DirectoryName, f.Name.Replace("backup-", "undone-")));
-            return "Откат выполнен: возвращено значений — " + n + " (копия " + f.Name + "). Перезагрузите ПК.";
+            return Loc.T("Откат выполнен: возвращено значений — ") + n + Loc.T(" (копия ") + f.Name + Loc.T("). Перезагрузите ПК.");
         }
 
         public string RestorePoint(string what)
@@ -191,14 +191,14 @@ namespace TuneKit
                 using (var sr = new ManagementClass(@"\\.\root\default", "SystemRestore", null))
                 {
                     var inp = sr.GetMethodParameters("CreateRestorePoint");
-                    inp["Description"] = "TuneKit — перед: " + what; inp["RestorePointType"] = 12; inp["EventType"] = 100;
+                    inp["Description"] = Loc.T("TuneKit — перед: ") + what; inp["RestorePointType"] = 12; inp["EventType"] = 100;
                     var r = sr.InvokeMethod("CreateRestorePoint", inp, null);
                     uint code = Convert.ToUInt32(r["ReturnValue"]);
-                    if (code != 0) throw new Exception("код " + code);
+                    if (code != 0) throw new Exception(Loc.T("код ") + code);
                 }
-                return "Создана точка восстановления Windows.";
+                return Loc.T("Создана точка восстановления Windows.");
             }
-            catch (Exception ex) { return "Точку восстановления создать не удалось (" + ex.Message + "). Резервная копия значений всё равно сохраняется."; }
+            catch (Exception ex) { return Loc.T("Точку восстановления создать не удалось (") + ex.Message + Loc.T("). Резервная копия значений всё равно сохраняется."); }
         }
     }
 

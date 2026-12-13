@@ -104,7 +104,7 @@ namespace TuneKit
                 ulong a = Work(Seeds[i], N);
                 ulong b = Work(Seeds[i], N);
                 reference[i] = a;
-                if (a != b) { Interlocked.Increment(ref errors); AddLog("ОШИБКА: расхождение уже при расчёте эталона"); }
+                if (a != b) { Interlocked.Increment(ref errors); AddLog(Loc.T("ОШИБКА: расхождение уже при расчёте эталона")); }
             }
         }
 
@@ -120,7 +120,7 @@ namespace TuneKit
                 {
                     Interlocked.Increment(ref errors);
                     lock (lk) { if (cpu >= 0 && cpu < 64) ErrorsPerCpu[cpu]++; }
-                    AddLog("ОШИБКА вычислений на CPU " + cpu);
+                    AddLog(Loc.T("ОШИБКА вычислений на CPU ") + cpu);
                 }
                 it++;
             }
@@ -157,7 +157,7 @@ namespace TuneKit
                 t.Priority = ThreadPriority.BelowNormal;
                 t.Start();
             }
-            AddLog("Старт: все " + Threads + " потоков, " + minutes + " мин");
+            AddLog(Loc.T("Старт: все ") + Threads + Loc.T(" потоков, ") + minutes + Loc.T(" мин"));
         }
 
         public void StartPerCore(int[] cpus, double secPerCpu, int loops)
@@ -170,7 +170,7 @@ namespace TuneKit
             Reset();
             Started = DateTime.UtcNow;
             Running = true;
-            AddLog("Старт: по одному ядру, " + secPerCpu + " с на ядро, циклов " + loops);
+            AddLog(Loc.T("Старт: по одному ядру, ") + secPerCpu + Loc.T(" с на ядро, циклов ") + loops);
             Thread t = new Thread(delegate()
             {
                 for (int l = 0; l < loops && !StopRequested; l++)
@@ -188,7 +188,7 @@ namespace TuneKit
                         double sc = it / Math.Max(0.001, sec);
                         if (sc > Score[i]) Score[i] = sc;
                         Interlocked.Add(ref totalIt, it);
-                        AddLog(string.Format("CPU {0,2}: {1,6:F2} расч./с, ошибок {2}", cpu, sc, Errors - before));
+                        AddLog(string.Format(Loc.T("CPU {0,2}: {1,6:F2} расч./с, ошибок {2}"), cpu, sc, Errors - before));
                     }
                 }
                 Finish();
@@ -239,12 +239,12 @@ namespace TuneKit
             Thread t = new Thread(delegate()
             {
                 try { Run(targetMB); }
-                catch (Exception ex) { AddLog("Сбой теста: " + ex.Message); }
+                catch (Exception ex) { AddLog(Loc.T("Сбой теста: ") + ex.Message); }
                 finally
                 {
                     blocks = null;
                     GC.Collect();
-                    Phase = "Готово";
+                    Phase = Loc.T("Готово");
                     Running = false;
                 }
             });
@@ -264,17 +264,17 @@ namespace TuneKit
         private void Run(long targetMB)
         {
             blocks = new List<ulong[]>();
-            Phase = "Выделение памяти";
+            Phase = Loc.T("Выделение памяти");
             long n = targetMB / 64;
             for (long i = 0; i < n && !StopRequested; i++)
             {
                 try { blocks.Add(new ulong[BlockLen]); }
-                catch (OutOfMemoryException) { AddLog("Больше памяти выделить не удалось"); break; }
+                catch (OutOfMemoryException) { AddLog(Loc.T("Больше памяти выделить не удалось")); break; }
                 AllocatedMB = blocks.Count * 64L;
             }
-            AddLog("Выделено " + AllocatedMB + " МБ");
+            AddLog(Loc.T("Выделено ") + AllocatedMB + Loc.T(" МБ"));
             ulong[] pats = { 0UL, ~0UL, 0xAAAAAAAAAAAAAAAAUL, 0x5555555555555555UL, 0UL, 0UL };
-            string[] names = { "нули", "единицы", "1010…", "0101…", "адрес", "случайный" };
+            string[] names = { Loc.T("нули"), Loc.T("единицы"), "1010…", "0101…", Loc.T("адрес"), Loc.T("случайный") };
             int total = Passes * pats.Length * 2;
             int step = 0;
             ParallelOptions po = new ParallelOptions();
@@ -286,7 +286,7 @@ namespace TuneKit
                     int mode = p;
                     ulong pat = pats[p];
                     ulong salt = (ulong)Pass * 0x9E3779B97F4A7C15UL + (ulong)p;
-                    Phase = "Проход " + Pass + "/" + Passes + ", шаблон «" + names[p] + "»: запись";
+                    Phase = Loc.T("Проход ") + Pass + "/" + Passes + Loc.T(", шаблон «") + names[p] + Loc.T("»: запись");
                     Parallel.For(0, blocks.Count, po, delegate(int b)
                     {
                         if (StopRequested) return;
@@ -295,7 +295,7 @@ namespace TuneKit
                         for (int i = 0; i < a.Length; i++) a[i] = Val(mode, pat, baseIdx + (ulong)i, salt);
                     });
                     step++; Progress = (double)step / total;
-                    Phase = "Проход " + Pass + "/" + Passes + ", шаблон «" + names[p] + "»: проверка";
+                    Phase = Loc.T("Проход ") + Pass + "/" + Passes + Loc.T(", шаблон «") + names[p] + Loc.T("»: проверка");
                     Parallel.For(0, blocks.Count, po, delegate(int b)
                     {
                         if (StopRequested) return;
@@ -307,14 +307,14 @@ namespace TuneKit
                         if (bad > 0)
                         {
                             Interlocked.Add(ref errors, bad);
-                            AddLog(string.Format("ОШИБКА: блок {0}, несовпадений {1}, шаблон «{2}»", b, bad, names[mode]));
+                            AddLog(string.Format(Loc.T("ОШИБКА: блок {0}, несовпадений {1}, шаблон «{2}»"), b, bad, names[mode]));
                         }
                     });
                     step++; Progress = (double)step / total;
                 }
-                if (!StopRequested) AddLog("Проход " + Pass + " завершён, ошибок всего: " + Errors);
+                if (!StopRequested) AddLog(Loc.T("Проход ") + Pass + Loc.T(" завершён, ошибок всего: ") + Errors);
             }
-            if (StopRequested) AddLog("Тест остановлен");
+            if (StopRequested) AddLog(Loc.T("Тест остановлен"));
         }
     }
 
@@ -521,7 +521,7 @@ namespace TuneKit
                     if (PdhAddEnglishCounter(pdhQ, @"\GPU Adapter Memory(*)\Dedicated Usage", IntPtr.Zero, out cGpuMem) != 0) cGpuMem = IntPtr.Zero;
                     PdhCollectQueryData(pdhQ);
                     HasPdhGpu = cGpu3d != IntPtr.Zero;
-                    if (HasPdhGpu) GpuSource = "Windows (как в диспетчере задач)";
+                    if (HasPdhGpu) GpuSource = Loc.T("Windows (как в диспетчере задач)");
                 }
                 catch { HasPdhGpu = false; }
             }
@@ -690,7 +690,7 @@ namespace TuneKit
             if (!HasNvml && (!double.IsNaN(v[6]) || !double.IsNaN(v[7]) || !double.IsNaN(v[8])))
             {
                 GpuFromLhm = true;
-                GpuTemp = v[6]; GpuPower = v[7]; GpuMHz = v[8]; GpuPowerLabel = "датчик TuneKit";
+                GpuTemp = v[6]; GpuPower = v[7]; GpuMHz = v[8]; GpuPowerLabel = Loc.T("датчик TuneKit");
                 if (!HasPdhGpu) GpuLoad = v[9];
             }
         }
@@ -811,14 +811,14 @@ namespace TuneKit
             {
                 try
                 {
-                    Run("idle", "Фон системы (10 с — ничего не трогайте)", Background);
-                    Run("lat", "Отклик системы (пробуждение потока)", Latency);
-                    Run("memlat", "Задержка памяти", MemLatency);
-                    Run("membw", "Скорость памяти", MemBandwidth);
-                    Run("cpu1", "Процессор, 1 поток", Cpu1);
-                    Run("cpuN", "Процессор, все потоки", CpuN);
+                    Run("idle", Loc.T("Фон системы (10 с — ничего не трогайте)"), Background);
+                    Run("lat", Loc.T("Отклик системы (пробуждение потока)"), Latency);
+                    Run("memlat", Loc.T("Задержка памяти"), MemLatency);
+                    Run("membw", Loc.T("Скорость памяти"), MemBandwidth);
+                    Run("cpu1", Loc.T("Процессор, 1 поток"), Cpu1);
+                    Run("cpuN", Loc.T("Процессор, все потоки"), CpuN);
                 }
-                finally { Phase = Cancel ? "cancelled" : "done"; Status = Cancel ? "Остановлено" : "Готово"; Running = false; }
+                finally { Phase = Cancel ? "cancelled" : "done"; Status = Cancel ? Loc.T("Остановлено") : Loc.T("Готово"); Running = false; }
             });
             t.IsBackground = true;
             t.Priority = ThreadPriority.AboveNormal;
@@ -866,9 +866,9 @@ namespace TuneKit
                 if (GlobalMemoryStatusEx(ref m)) ram[r] = (m.ullTotalPhys - m.ullAvailPhys) / 1073741824.0;
                 proc[r] = System.Diagnostics.Process.GetProcesses().Length;
             }
-            Add("bg_cpu", "Фон Windows", "Загрузка ЦП в простое", "%", false, cpu);
-            Add("bg_ram", "Фон Windows", "Занято ОЗУ в простое", "ГБ", false, ram);
-            Add("bg_proc", "Фон Windows", "Процессов запущено", "шт.", false, proc);
+            Add("bg_cpu", Loc.T("Фон Windows"), Loc.T("Загрузка ЦП в простое"), "%", false, cpu);
+            Add("bg_ram", Loc.T("Фон Windows"), Loc.T("Занято ОЗУ в простое"), Loc.T("ГБ"), false, ram);
+            Add("bg_proc", Loc.T("Фон Windows"), Loc.T("Процессов запущено"), Loc.T("шт."), false, proc);
         }
 
         // --- 2. wake-up latency: one thread signals, another (waiting, its core may sleep) starts running.
@@ -908,8 +908,8 @@ namespace TuneKit
                 d.Sort();
                 med[r] = d[d.Count / 2]; p99[r] = d[(int)(d.Count * 0.99)];
             }
-            Add("wake_med", "Отклик системы", "Пробуждение потока, обычно", "мкс", false, med);
-            Add("wake_p99", "Отклик системы", "Пробуждение потока, худшие 1%", "мкс", false, p99);
+            Add("wake_med", Loc.T("Отклик системы"), Loc.T("Пробуждение потока, обычно"), Loc.T("мкс"), false, med);
+            Add("wake_p99", Loc.T("Отклик системы"), Loc.T("Пробуждение потока, худшие 1%"), Loc.T("мкс"), false, p99);
         }
 
         // --- 3. memory latency: pointer chasing through a random cycle far bigger than the CPU cache ---
@@ -943,7 +943,7 @@ namespace TuneKit
                 ns[r] = sw.Elapsed.TotalMilliseconds * 1e6 / steps;
             }
             sink += p;
-            Add("mem_lat", "Память", "Задержка памяти", "нс", false, ns);
+            Add("mem_lat", Loc.T("Память"), Loc.T("Задержка памяти"), Loc.T("нс"), false, ns);
         }
 
         // --- 4. memory bandwidth: all threads read / copy a 256 MB buffer ---
@@ -972,8 +972,8 @@ namespace TuneKit
                     return (long)len * 2;   // read + write
                 });
             }
-            Add("mem_read", "Память", "Скорость чтения памяти", "ГБ/с", true, rd);
-            Add("mem_copy", "Память", "Скорость копирования памяти", "ГБ/с", true, cp);
+            Add("mem_read", Loc.T("Память"), Loc.T("Скорость чтения памяти"), Loc.T("ГБ/с"), true, rd);
+            Add("mem_copy", Loc.T("Память"), Loc.T("Скорость копирования памяти"), Loc.T("ГБ/с"), true, cp);
         }
 
         // runs body on T threads in passes for ~ms milliseconds; returns GB/s
@@ -1039,14 +1039,14 @@ namespace TuneKit
             double[] v = new double[3];
             CpuRun(1, 500);   // warm-up / boost ramp
             for (int r = 0; r < 3; r++) { if (Cancel) return; v[r] = CpuRun(1, 4000); }
-            Add("cpu1", "Процессор", "Процессор, 1 поток", "очков", true, v);
+            Add("cpu1", Loc.T("Процессор"), Loc.T("Процессор, 1 поток"), Loc.T("очков"), true, v);
         }
 
         private void CpuN()
         {
             double[] v = new double[3];
             for (int r = 0; r < 3; r++) { if (Cancel) return; v[r] = CpuRun(Threads, 4000); if (r < 2) Sleep(500); }
-            Add("cpuN", "Процессор", "Процессор, все потоки", "очков", true, v);
+            Add("cpuN", Loc.T("Процессор"), Loc.T("Процессор, все потоки"), Loc.T("очков"), true, v);
         }
     }
 
@@ -1096,7 +1096,7 @@ namespace TuneKit
         public volatile string Game = "";
         public volatile int GamePid;
         public double LastFps = double.NaN;
-        public string AffinityNote = "";
+        public string AffinityNote = ""; bool pinFailed;
         int pinnedPid; IntPtr pinnedOld;
 
         public BuiltinRecorder(SensorMonitor mon, bool isAmd, CoreSet cores) { m = mon; amd = isAmd; Cores = cores; }
@@ -1142,10 +1142,10 @@ namespace TuneKit
                     pinnedOld = p.ProcessorAffinity;
                     p.ProcessorAffinity = new IntPtr((long)Cores.Mask);
                     pinnedPid = pid;
-                    AffinityNote = name + ": ядра " + CoreSet.Describe(Cores.Mask);
+                    AffinityNote = name + Loc.T(": ядра ") + CoreSet.Describe(Cores.Mask);
                 }
             }
-            catch (Exception ex) { pinnedPid = pid; AffinityNote = "не удалось сменить ядра у " + name + " (" + ex.Message + ") — возможно, мешает античит; запись идёт на всех ядрах"; }
+            catch (Exception ex) { pinnedPid = pid; pinFailed = true; AffinityNote = Loc.T("не удалось сменить ядра у ") + name + " (" + ex.Message + Loc.T(") — возможно, мешает античит; запись идёт на всех ядрах"); }
         }
 
         void Unpin()
@@ -1180,7 +1180,7 @@ namespace TuneKit
                             List<FrameRow> all; if (!frames.TryGetValue(pid, out all)) frames[pid] = all = new List<FrameRow>();
                             all.AddRange(fr); gameNames[pid] = name;
                             Game = name; GamePid = pid; game = name.Replace(",", " ");
-                            cores = PinnedOk ? CoreSet.Describe(Cores.Mask).Replace(",", " ") : "все ядра";
+                            cores = PinnedOk ? CoreSet.Describe(Cores.Mask).Replace(",", " ") : Loc.T("все ядра");
                             double sum = 0; ftMax = 0; int shown = 0;
                             foreach (var r in fr) { if (r.Ft > 0 && r.Ft < 5000) { sum += r.Ft; if (r.Ft > ftMax) ftMax = r.Ft; } if (r.Disp > 0) shown++; }
                             ft = sum / fr.Count; fps = sum > 0 ? 1000.0 * fr.Count / sum : double.NaN;
@@ -1229,7 +1229,7 @@ namespace TuneKit
                 var ci = System.Globalization.CultureInfo.InvariantCulture;
                 var sb = new StringBuilder();
                 sb.AppendLine("Game,Game Cores,T [s],Frame Time [ms],Displayed Interval [ms],CPU Busy [ms],GPU Busy [ms],Display Latency [ms],Input To Photon Latency [ms]");
-                string g = gameNames[main.Key].Replace(",", " "), c = (Cores != null && Cores.Mask != 0 && !AffinityNote.StartsWith("не удалось") ? CoreSet.Describe(Cores.Mask) : "все ядра").Replace(",", " ");
+                string g = gameNames[main.Key].Replace(",", " "), c = (Cores != null && Cores.Mask != 0 && !pinFailed ? CoreSet.Describe(Cores.Mask) : Loc.T("все ядра")).Replace(",", " ");
                 foreach (var r in main.Value)
                     sb.Append(g).Append(',').Append(c).Append(',').Append(r.T.ToString("0.000", ci)).Append(',').Append(F(r.Ft)).Append(',').Append(F(r.Disp)).Append(',')
                       .Append(F(r.CpuBusy)).Append(',').Append(F(r.GpuBusy)).Append(',').Append(F(r.DispLat)).Append(',').Append(F(r.InLat)).AppendLine();
