@@ -77,6 +77,11 @@ ru.NeedNet48=Для TuneKit нужен Microsoft .NET Framework 4.8 — его �
 uk.NeedNet48=Для TuneKit потрібен Microsoft .NET Framework 4.8 — його немає на цьому комп'ютері (зазвичай він уже є в Windows 10 версії 1903 і новіших та в Windows 11).%n%nВідкрити офіційну сторінку завантаження Microsoft? Після встановлення .NET запустіть інсталятор TuneKit знову.
 pl.NeedNet48=TuneKit wymaga Microsoft .NET Framework 4.8, którego nie ma na tym komputerze (zwykle jest wbudowany w Windows 10 w wersji 1903 i nowszych oraz w Windows 11).%n%nOtworzyć oficjalną stronę pobierania Microsoft? Po zainstalowaniu .NET uruchom instalator TuneKit ponownie.
 de.NeedNet48=TuneKit benötigt Microsoft .NET Framework 4.8, das auf diesem Computer fehlt (normalerweise ist es in Windows 10 ab Version 1903 und in Windows 11 enthalten).%n%nOffizielle Microsoft-Downloadseite öffnen? Starten Sie nach der Installation von .NET das TuneKit-Setup erneut.
+en.RevertAsk=Return all Windows settings that TuneKit changed to how they were before TuneKit?%n%nRecommended if you are removing TuneKit for good. Disk cleanup and removed apps cannot be restored.
+ru.RevertAsk=Вернуть все настройки Windows, которые менял TuneKit, как было до него?%n%nСоветуем, если удаляете TuneKit насовсем. Очистку диска и удалённые приложения вернуть нельзя.
+uk.RevertAsk=Повернути всі налаштування Windows, які змінював TuneKit, як було до нього?%n%nРадимо, якщо видаляєте TuneKit назовсім. Очищення диска та видалені програми повернути не можна.
+pl.RevertAsk=Przywrócić wszystkie ustawienia Windows zmienione przez TuneKit do stanu sprzed niego?%n%nZalecane, jeśli usuwasz TuneKit na stałe. Czyszczenia dysku i usuniętych aplikacji nie da się cofnąć.
+de.RevertAsk=Alle von TuneKit geänderten Windows-Einstellungen auf den Stand vor TuneKit zurücksetzen?%n%nEmpfohlen, wenn Sie TuneKit endgültig entfernen. Datenträgerbereinigung und entfernte Apps lassen sich nicht wiederherstellen.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -144,4 +149,18 @@ begin
     i := i + 1;
   end;
   Result := True;
+end;
+
+// Удаление: если есть резервные копии TuneKit — предложить вернуть все изменения (TuneKit.exe --revert-all)
+function InitializeUninstall: Boolean;
+var
+  rec: TFindRec;
+  code: Integer;
+begin
+  Result := True;
+  if UninstallSilent then exit;
+  if not FindFirst(ExpandConstant('{userdocs}\TuneKit\backup-*.json'), rec) then exit;
+  FindClose(rec);
+  if MsgBox(CustomMessage('RevertAsk'), mbConfirmation, MB_YESNO) = IDYES then
+    Exec(ExpandConstant('{app}\TuneKit.exe'), '--revert-all', '', SW_HIDE, ewWaitUntilTerminated, code);
 end;

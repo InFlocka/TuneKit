@@ -7,6 +7,20 @@ namespace TuneKit
 {
     public class Rec
     {
+        // коды ошибок диспетчера устройств — самые частые
+        public static string Code(string c)
+        {
+            switch (c)
+            {
+                case "28": return Loc.T("нет драйвера");
+                case "10": return Loc.T("не запускается");
+                case "43": return Loc.T("устройство сообщило об ошибке");
+                case "31": case "39": return Loc.T("драйвер не загрузился");
+                case "1": case "3": return Loc.T("драйвер повреждён или не настроен");
+                case "12": return Loc.T("конфликт ресурсов");
+                default: return Loc.T("ошибка, код ") + c;
+            }
+        }
         public string Level, Title, Detail;   // bad / warn / info / ok
         public Rec(string l, string t, string d) { Level = l; Title = t; Detail = d; }
     }
@@ -34,10 +48,17 @@ namespace TuneKit
                 if (d.Health != "Healthy" && d.Health != "Unknown") rec("bad", Loc.T("Диск ") + d.Name + Loc.T(": состояние ") + d.Health, Loc.T("Сделайте резервную копию данных и проверьте диск в CrystalDiskInfo."));
                 if (d.Wear >= 80) rec("warn", Loc.T("Диск ") + d.Name + Loc.T(": износ ") + d.Wear + "%", Loc.T("Ресурс почти выработан — планируйте замену."));
                 if (d.Temp >= 70) rec("warn", Loc.T("Диск ") + d.Name + ": " + d.Temp + " °C", Loc.T("Перегрев NVMe: радиатор или обдув."));
+                if (d.Spare.HasValue && d.Spare < 20) rec("bad", Loc.T("Диск ") + d.Name + Loc.F(": резерв {0}%", d.Spare), Loc.T("Запасных ячеек почти не осталось. Сохраните данные и замените диск."));
+                if ((d.ReadErr ?? 0) + (d.WriteErr ?? 0) > 0) rec("bad", Loc.T("Диск ") + d.Name + Loc.T(": ошибки чтения/записи"), Loc.T("Диск не смог исправить часть данных. Сохраните важное и проверьте диск."));
             }
             foreach (var v in i.Volumes) if (v.FreePct < 10 && v.SizeGB > 30) rec("warn", Loc.T("На диске ") + v.Letter + Loc.T(": свободно только ") + v.FreePct + "%", Loc.T("SSD замедляется при заполнении: освободите хотя бы 15–20%."));
             if (i.ReBar == false) rec("warn", Loc.T("Resizable BAR выключен"), Loc.T("Включите в BIOS (вкладка «BIOS»): +0–10% FPS в части игр."));
-            if (i.HVCI) rec("info", Loc.T("Включена целостность памяти (HVCI)"), Loc.T("Защита Windows, стоит 0–5% FPS. Отключать или нет — решайте сами: Безопасность Windows → Безопасность устройства → Изоляция ядра. Программа её не трогает."));
+            if (i.HVCI) rec("info", Loc.T("Включена целостность памяти (HVCI)"), Loc.T("Стоит 0–5% FPS, в основном когда упор в процессор. Нужна для Valorant и FACEIT — если играете в них, не выключайте. TuneKit её не трогает."));
+            if (i.BadDevices.Count > 0) rec("warn", Loc.F("Устройства с ошибкой: {0}", i.BadDevices.Count), string.Join("\n", i.BadDevices.Take(6).Select(d => d[0] + " — " + Rec.Code(d[1]))) + Loc.T("\nОбновите драйвер с сайта производителя или в «Диспетчере устройств»."));
+            if (i.TestSigning) rec("bad", Loc.T("Включён тестовый режим драйверов"), Loc.T("С ним не запустятся античиты (Vanguard, FACEIT, EAC, BattlEye). Выключить: bcdedit /set testsigning off и перезагрузка."));
+            if (i.KernelDebug) rec("bad", Loc.T("Включена отладка ядра"), Loc.T("Античиты не запустятся. Выключить: bcdedit /debug off и перезагрузка."));
+            if (i.SecureBoot == false) rec("info", Loc.T("Secure Boot выключен"), Loc.T("Нужен для Valorant и FACEIT на Windows 11. Включается в BIOS (вкладка «6. BIOS»). На GTA 5 RP не влияет."));
+            if (i.Tpm2 == false) rec("info", Loc.T("TPM 2.0 не включён"), Loc.T("Нужен для Valorant и FACEIT. Включается в BIOS: AMD fTPM или Intel PTT."));
             if (i.HAGS != 2) rec("info", Loc.T("Аппаратное планирование GPU (HAGS) выключено"), Loc.T("Можно включить на вкладке «Windows» (нужно для DLSS Frame Generation)."));
             if (i.AppCapture == 1 || i.GameDVR == 1) rec("warn", Loc.T("Включена фоновая запись Xbox Game Bar"), Loc.T("Отнимает ресурсы GPU и диска. Выключается на вкладке «Windows»."));
             if (i.GameMode == 0) rec("info", Loc.T("Игровой режим выключен"), Loc.T("Включается на вкладке «Windows»."));

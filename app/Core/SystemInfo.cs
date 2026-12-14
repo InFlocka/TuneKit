@@ -58,7 +58,7 @@ namespace TuneKit
 
     public class RamModule { public string Slot, Vendor, Part; public int GB, Speed, Configured, Type; }
     public class GpuInfo { public string Name, Driver; public int VramMB; }
-    public class DiskInfo { public string Name, Bus, Media, Health; public int GB; public int? Wear, Temp, Hours; public long? ReadErr; }
+    public class DiskInfo { public string Name, Bus, Media, Health; public int GB; public int? Wear, Temp, Hours, Spare; public long? ReadErr, WriteErr; public double? WrittenTB; }
     public class VolumeInfo { public string Letter; public int SizeGB, FreeGB, FreePct; }
     public class PowerPlan { public string Guid, Name; }
 
@@ -110,6 +110,11 @@ namespace TuneKit
         public List<PowerPlan> PowerPlans = new List<PowerPlan>();
         public int? HAGS, GameMode, GameDVR, AppCapture;
         public bool VBS, HVCI;
+        /// <summary>Для античитов (Vanguard, FACEIT, EAC, BattlEye): Secure Boot, TPM 2.0, тестовый режим и отладка ядра.</summary>
+        public bool? SecureBoot, Tpm2;
+        public bool TestSigning, KernelDebug;
+        /// <summary>Устройства с ошибкой в диспетчере устройств: имя, код ошибки.</summary>
+        public List<string[]> BadDevices = new List<string[]>();
         public int Whea, KP41, Unexpected, AppCrash;
         public List<IrqDevice> Irq = new List<IrqDevice>();
         public DateTime ScannedAt;
@@ -243,6 +248,7 @@ namespace TuneKit
                     {
                         di.Wear = NInt(r, "Wear"); di.Temp = NInt(r, "Temperature"); di.Hours = NInt(r, "PowerOnHours");
                         object re = r["ReadErrorsUncorrected"]; if (re != null) di.ReadErr = Convert.ToInt64(re);
+                        object we = r["WriteErrorsUncorrected"]; if (we != null) di.WriteErr = Convert.ToInt64(we);
                         if (di.Temp == 0) di.Temp = null;
                         break;
                     }
@@ -250,6 +256,24 @@ namespace TuneKit
                 catch { }
                 i.Disks.Add(di);
             }
+            // SMART напрямую (запас, ресурс, записано) — через встроенную библиотеку датчиков, если она есть
+            try
+            {
+                var smart = LhmSensors.StorageSmart();
+                foreach (var di in i.Disks)
+                {
+                    var kv = smart.FirstOrDefault(x => Norm(x.Key).Length > 4 && (Norm(di.Name).Contains(Norm(x.Key)) || Norm(x.Key).Contains(Norm(di.Name))));
+                    if (kv.Value == null) continue;
+                    var s = kv.Value; double v;
+                    if (s.TryGetValue("Level|Available Spare", out v)) di.Spare = (int)Math.Round(v);
+                    if (!di.Wear.HasValue && s.TryGetValue("Level|Percentage Used", out v)) di.Wear = (int)Math.Round(v);
+                    if (!di.Wear.HasValue && s.TryGetValue("Level|Remaining Life", out v)) di.Wear = 100 - (int)Math.Round(v);
+                    if (!di.Temp.HasValue) { var t = s.Where(x => x.Key.StartsWith("Temperature|")).Select(x => x.Value).FirstOrDefault(); if (t > 0 && t < 120) di.Temp = (int)Math.Round(t); }
+                    var w = s.Where(x => x.Key.StartsWith("Data|") && (x.Key.Contains("Written") || x.Key.Contains("Writes"))).Select(x => x.Value).FirstOrDefault();
+                    if (w > 0) di.WrittenTB = w / 1024.0;   // LHM отдаёт ГБ
+                }
+            }
+            catch { }
             foreach (var dr in DriveInfo.GetDrives())
             {
                 try
@@ -282,6 +306,35 @@ namespace TuneKit
                 i.VBS = Util.L(g, "VirtualizationBasedSecurityStatus") == 2;
                 try { var run = g["SecurityServicesRunning"] as Array; if (run != null) foreach (object x in run) if (Convert.ToInt32(x) == 2) i.HVCI = true; } catch { }
             }
+
+            // требования античитов
+            int? sb = Util.RegInt(@"HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled");
+            i.SecureBoot = sb.HasValue ? sb == 1 : (bool?)false;   // ключа нет — старый режим BIOS (Legacy/CSM)
+            try
+            {
+                foreach (var t in Util.Wmi("SELECT IsEnabled_InitialValue, SpecVersion FROM Win32_Tpm", @"root\cimv2\security\microsofttpm"))
+                {
+                    bool en = Convert.ToBoolean(t["IsEnabled_InitialValue"] ?? false);
+                    i.Tpm2 = en && Convert.ToString(t["SpecVersion"]).TrimStart().StartsWith("2.");
+                }
+            }
+            catch { }
+            foreach (var tok in (Convert.ToString(Util.RegGet(@"HKLM\SYSTEM\CurrentControlSet\Control", "SystemStartOptions")) ?? "").ToUpperInvariant().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (tok == "TESTSIGNING") i.TestSigning = true;
+                if (tok == "DEBUG" || tok.StartsWith("DEBUGPORT")) i.KernelDebug = true;
+            }
+            P(Loc.T("устройства"));
+            try
+            {
+                foreach (var d in Util.Wmi("SELECT Name, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0"))
+                {
+                    int code = (int)Util.L(d, "ConfigManagerErrorCode");
+                    if (code == 22 || code == 45) continue;   // 22 — отключено вручную, 45 — сейчас не подключено
+                    i.BadDevices.Add(new[] { Util.S(d, "Name"), code.ToString() });
+                }
+            }
+            catch { }
 
             P(Loc.T("журналы событий"));
             long ms7 = 7L * 24 * 3600 * 1000;
@@ -407,6 +460,7 @@ namespace TuneKit
 
         public static byte[] CpuToMask(int cpu) { var b = new byte[8]; b[cpu / 8] = (byte)(1 << (cpu % 8)); return b; }
 
+        static string Norm(string s) { return System.Text.RegularExpressions.Regex.Replace((s ?? "").ToUpperInvariant(), "[^A-Z0-9]", ""); }
         static int? NInt(ManagementBaseObject o, string p) { try { object v = o[p]; return v == null ? (int?)null : Convert.ToInt32(v); } catch { return null; } }
         static string BusName(int b) { switch (b) { case 1: return "SCSI"; case 3: return "ATA"; case 7: return "USB"; case 8: return "RAID"; case 10: return "SAS"; case 11: return "SATA"; case 12: return "SD"; case 17: return "NVMe"; default: return "?"; } }
         static string MediaName(int m) { return m == 3 ? "HDD" : m == 4 ? "SSD" : m == 5 ? "SCM" : "?"; }
@@ -469,12 +523,21 @@ namespace TuneKit
             foreach (var m in RamModules) L.Add("            " + m.Slot + ": " + m.Vendor + " " + m.Part + " " + m.GB + Loc.T(" ГБ"));
             L.Add(Lb("ВИДЕОКАРТА") + GpuName + (GpuVramMB > 0 ? ", " + Math.Round(GpuVramMB / 1024.0) + Loc.T(" ГБ") : "") + (GpuDriver.Length > 0 ? Loc.T(", драйвер ") + GpuDriver : "") + (ReBar.HasValue ? ", Resizable BAR: " + Util.OnOff(ReBar.Value) : ""));
             foreach (var d in Disks)
+            {
                 L.Add(Lb("ДИСК") + d.Name + " (" + d.Bus + ", " + d.GB + Loc.T(" ГБ): ") + d.Health + ", " + (d.Wear.HasValue ? Loc.T("износ ") + d.Wear + "%" : Loc.T("износ н/д")) + (d.Temp.HasValue ? ", " + d.Temp + " °C" : ""));
+                var ex = new List<string>();
+                if (d.Hours.HasValue && d.Hours > 0) ex.Add(Loc.F("{0} ч работы", d.Hours));
+                if (d.WrittenTB.HasValue) ex.Add(Loc.F("записано {0} ТБ", d.WrittenTB.Value.ToString("0.#", Loc.Culture)));
+                if (d.Spare.HasValue) ex.Add(Loc.F("резерв {0}%", d.Spare));
+                if ((d.ReadErr ?? 0) + (d.WriteErr ?? 0) > 0) ex.Add(Loc.F("неисправленных ошибок: {0}", (d.ReadErr ?? 0) + (d.WriteErr ?? 0)));
+                if (ex.Count > 0) L.Add("            " + string.Join(", ", ex));
+            }
             foreach (var v in Volumes) L.Add("            " + v.Letter + Loc.T(": свободно ") + v.FreeGB + Loc.T(" из ") + v.SizeGB + Loc.T(" ГБ (") + v.FreePct + "%)");
             L.Add("WINDOWS     " + Os + Loc.T(", свободно ОЗУ ") + FreeRamGB + Loc.T(" ГБ"));
             L.Add(Loc.T("            план питания: ") + PowerName);
             L.Add("            HAGS: " + (HAGS == 2 ? Loc.T("вкл") : Loc.T("выкл")) + Loc.T(", игровой режим: ") + (GameMode == 0 ? Loc.T("выкл") : Loc.T("вкл")) + Loc.T(", запись в фоне: ") + (AppCapture == 1 || GameDVR == 1 ? Loc.T("вкл") : Loc.T("выкл")));
             L.Add("            VBS: " + Util.OnOff(VBS) + Loc.T(", целостность памяти (HVCI): ") + Util.OnOff(HVCI));
+            L.Add("            Secure Boot: " + (SecureBoot == true ? Loc.T("вкл") : Loc.T("выкл")) + ", TPM 2.0: " + (Tpm2 == null ? Loc.T("н/д") : Tpm2.Value ? Loc.T("вкл") : Loc.T("нет")) + (TestSigning ? Loc.T(", ТЕСТОВЫЙ РЕЖИМ драйверов") : "") + (KernelDebug ? Loc.T(", ОТЛАДКА ядра") : ""));
             L.Add(Loc.T("ПРЕРЫВАНИЯ"));
             foreach (var d in Irq)
                 L.Add("            [" + d.Role + "] " + d.Name + ": " + (d.Cpus.Length > 0 ? string.Join(", ", d.Cpus.Select(c => "CPU " + c)) : Loc.T("не задано (решает Windows)")) + ", MSI: " + (d.Msi == 1 ? Loc.T("да") : Loc.T("нет/н/д")));

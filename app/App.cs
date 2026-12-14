@@ -8,7 +8,7 @@ namespace TuneKit
 {
     public static class App
     {
-        public const string Version = "2.2.1";
+        public const string Version = "2.3.0";
         public static Mutex Single;
 
         [STAThread]
@@ -23,6 +23,14 @@ namespace TuneKit
             else Loc.Set(Settings.Load().Language);
             // самопроверка без окна работает и тогда, когда TuneKit уже открыт
             if (Array.IndexOf(args, "--selftest") >= 0) return SelfTest.Run(args);
+            // --revert-all: без окна вернуть все изменения TuneKit (вызывает удаление программы)
+            if (Array.IndexOf(args, "--revert-all") >= 0)
+            {
+                string r;
+                try { r = ChangeSet.UndoAll(); } catch (Exception ex) { r = ex.Message; }
+                try { File.AppendAllText(Path.Combine(Util.DataDir, "revert-all.log"), DateTime.Now + "  " + r + "\r\n"); } catch { }
+                return 0;
+            }
             // тот же мьютекс, что у прежнего TuneKit: установщик закрывает/ждёт программу по нему
             bool created;
             Single = new Mutex(true, "TuneKitLauncher", out created);

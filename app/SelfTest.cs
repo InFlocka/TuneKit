@@ -10,6 +10,11 @@ namespace TuneKit
     /// гайд по BIOS и список оптимизации (без изменений), пишет всё в файл. Код возврата 0 — без ошибок.</summary>
     public static class SelfTest
     {
+        static List<DpcDriver> FakeDpc(double max)
+        {
+            return new List<DpcDriver> { new DpcDriver { Name = "nvlddmkm.sys", Count = 5000, MaxUs = max, TotalMs = 40 }, new DpcDriver { Name = "ndis.sys", Count = 900, MaxUs = 80, TotalMs = 3 } };
+        }
+
         public static int Run(string[] args)
         {
             int ix = Array.IndexOf(args, "--selftest");
@@ -126,6 +131,9 @@ namespace TuneKit
                                 new NetTarget { Name = Loc.T("Ваш адрес"), Host = "x", Sent = 4, Lost = 4 } });
                             NetTest.Format(new List<NetTarget> { new NetTarget { Name = Loc.T("Роутер"), Host = "1", Sent = 4, Rtt = { 30, 1, 40, 1 } },
                                 new NetTarget { Name = "Cloudflare", Host = "1.1.1.1", Sent = 4, Lost = 2, Rtt = { 20, 90 } } });
+                            DpcTrace.Format(FakeDpc(1500), 10); DpcTrace.Format(FakeDpc(120), 10);
+                            foreach (var n in new[] { "nvlddmkm.sys", "amdkmdag.sys", "igdkmd64.sys", "dxgkrnl.sys", "ndis.sys", "storport.sys", "ACPI.sys", "Wdf01000.sys", "USBXHCI.SYS", "HDAudBus.sys", "ntoskrnl.exe" }) DpcTrace.What(n);
+                            foreach (var c in new[] { "28", "10", "43", "31", "1", "12", "99" }) Rec.Code(c);
                         }
                     }
                     finally { Loc.TrackMissing = false; }
@@ -146,6 +154,24 @@ namespace TuneKit
                 if (!f.Contains("1.1.1.1")) throw new Exception("нет строки цели");
                 var gw = NetTest.Gateway();
                 return f + "\nОсновной шлюз: " + (gw == null ? "нет" : gw.ToString());
+            });
+            step("Задержки драйверов (DPC)", () =>
+            {
+                string f = DpcTrace.Format(FakeDpc(1500), 10);
+                if (!f.Contains("nvlddmkm.sys")) throw new Exception("нет строки драйвера");
+                if (!Util.IsAdmin) return f + "\nНастоящий замер пропущен: нет прав администратора.";
+                string err;
+                var r = DpcTrace.Run(10, null, out err);
+                if (r == null) throw new Exception("замер не удался: " + err);
+                return DpcTrace.Format(r, 10);
+            });
+            step("Точки восстановления, устройства, античиты", () =>
+            {
+                var rp = RestorePoints.List();
+                var i2 = i ?? SystemInfo.Scan(null);
+                return "Точек восстановления: " + (rp == null ? "нет доступа" : rp.Count.ToString()) + "\nУстройства с ошибкой: " + i2.BadDevices.Count +
+                    "\nSecure Boot: " + i2.SecureBoot + ", TPM 2.0: " + i2.Tpm2 + ", тест. режим: " + i2.TestSigning + ", отладка: " + i2.KernelDebug +
+                    "\nДиски: " + string.Join("; ", i2.Disks.Select(d => d.Name + " t=" + d.Temp + " h=" + d.Hours + " spare=" + d.Spare + " TB=" + d.WrittenTB));
             });
             step("Замеры (файл)", () => Measures.Text() ?? "замеров нет");
             step("ZenTimings / TestMem5", () => "ZenTimings: " + (Tools.ToolPath("ZenTimings") ?? "нет") + "\nTestMem5 конфиги: " + string.Join(", ", Tools.Tm5Configs()));

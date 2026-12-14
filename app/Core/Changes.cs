@@ -20,6 +20,8 @@ namespace TuneKit
         public object Value { get; set; }
         public string Guid { get; set; }
         public bool Was { get; set; }
+        /// <summary>К какому пункту относится запись (русское название) — для отката одного пункта.</summary>
+        public string Item { get; set; }
     }
 
     /// <summary>
@@ -31,6 +33,11 @@ namespace TuneKit
         public bool DryRun;
         public List<string> Diff = new List<string>();
         public List<BackupItem> Backup = new List<BackupItem>();
+        /// <summary>Пункт, который сейчас применяется: каждая запись копии помечается им.</summary>
+        public string CurrentItem;
+        public void Add(BackupItem b) { b.Item = CurrentItem; Backup.Add(b); }
+        /// <summary>Стабильный ключ пункта: русское название без счётчиков «(N шт.)».</summary>
+        public static string ItemKey(string title) { return System.Text.RegularExpressions.Regex.Replace(Loc.BackDeep(title ?? ""), @"\s*\(\d+ шт\.\)", "").Trim(); }
 
         public static readonly string[] NeverTouchServices = {
             "Audiosrv","AudioEndpointBuilder","PlugPlay","Power","ProfSvc","Themes","UserManager","Winmgmt","RpcSs","DcomLaunch",
@@ -94,7 +101,7 @@ namespace TuneKit
                     }
             }
             catch { }
-            Backup.Add(bi);
+            Add(bi);
         }
 
         /// <summary>Тип запуска службы: 4 — отключена, 3 — вручную (только для автоматических).</summary>
@@ -118,7 +125,7 @@ namespace TuneKit
             if (en != true) return false;
             if (DryRun) { Diff.Add(Loc.T("задача ") + name); return true; }
             Tasks.SetEnabled(folder, name, false);
-            Backup.Add(new BackupItem { Type = "task", Path = folder, Name = name });
+            Add(new BackupItem { Type = "task", Path = folder, Name = name });
             return true;
         }
 
@@ -129,7 +136,7 @@ namespace TuneKit
             if (en != false) return false;
             if (DryRun) { Diff.Add(Loc.T("задача ") + name); return true; }
             Tasks.SetEnabled(folder, name, true);
-            Backup.Add(new BackupItem { Type = "taskon", Path = folder, Name = name });
+            Add(new BackupItem { Type = "taskon", Path = folder, Name = name });
             return true;
         }
 
@@ -149,7 +156,7 @@ namespace TuneKit
         public void SetPowerPlan(string current, string target)
         {
             if (DryRun) { if (current != target) Diff.Add(Loc.T("план питания")); return; }
-            Backup.Add(new BackupItem { Type = "power", Guid = current });
+            Add(new BackupItem { Type = "power", Guid = current });
             int code;
             Util.Run(Util.Sys32("powercfg.exe"), "/setactive " + target, 10000, out code);
             if (code != 0) { Util.Run(Util.Sys32("powercfg.exe"), "-duplicatescheme " + target, 10000); Util.Run(Util.Sys32("powercfg.exe"), "/setactive " + target, 10000); }
@@ -191,11 +198,55 @@ namespace TuneKit
 
         static int UndoFile(FileInfo f)
         {
-            string json = File.ReadAllText(f.FullName).TrimStart('\uFEFF');
-            var items = new JavaScriptSerializer().Deserialize<List<Dictionary<string, object>>>(json.TrimStart().StartsWith("{") ? "[" + json + "]" : json);
+            var items = ReadFile(f);
             items.Reverse();
             int n = 0;
-            foreach (var b in items)
+            foreach (var b in items) if (RestoreEntry(b)) n++;
+            try { File.Move(f.FullName, System.IO.Path.Combine(f.DirectoryName, f.Name.Replace("backup-", "undone-"))); } catch { }
+            return n;
+        }
+
+        static List<Dictionary<string, object>> ReadFile(FileInfo f)
+        {
+            string json = File.ReadAllText(f.FullName).TrimStart('\uFEFF');
+            return new JavaScriptSerializer().Deserialize<List<Dictionary<string, object>>>(json.TrimStart().StartsWith("{") ? "[" + json + "]" : json);
+        }
+
+        static string ItemOf(Dictionary<string, object> b) { object v; return b.TryGetValue("Item", out v) && v != null ? v.ToString() : null; }
+
+        /// <summary>Пункты, у которых есть неоткаченные изменения TuneKit.</summary>
+        public static HashSet<string> BackedItems()
+        {
+            var set = new HashSet<string>();
+            foreach (var f in BackupFiles()) try { foreach (var b in ReadFile(f)) { var it = ItemOf(b); if (it != null) set.Add(it); } } catch { }
+            return set;
+        }
+
+        /// <summary>Откатить один пункт: его записи из всех копий, от новой к старой (в итоге — исходное значение).</summary>
+        public static int UndoItem(string key)
+        {
+            int n = 0;
+            foreach (var f in BackupFiles())
+            {
+                List<Dictionary<string, object>> items;
+                try { items = ReadFile(f); } catch { continue; }
+                var mine = items.Where(b => ItemOf(b) == key).ToList();
+                if (mine.Count == 0) continue;
+                mine.Reverse();
+                foreach (var b in mine) if (RestoreEntry(b)) n++;
+                var rest = items.Where(b => ItemOf(b) != key).ToList();
+                try
+                {
+                    if (rest.Count == 0) File.Move(f.FullName, System.IO.Path.Combine(f.DirectoryName, f.Name.Replace("backup-", "undone-")));
+                    else File.WriteAllText(f.FullName, new JavaScriptSerializer().Serialize(rest), new System.Text.UTF8Encoding(true));
+                }
+                catch { }
+            }
+            return n;
+        }
+
+        static bool RestoreEntry(Dictionary<string, object> b)
+        {
             {
                 Func<string, string> g = k => b.ContainsKey(k) && b[k] != null ? b[k].ToString() : null;
                 string type = g("Type");
@@ -224,12 +275,10 @@ namespace TuneKit
                             else Util.RegDelete(path, name);
                             break;
                     }
-                    n++;
+                    return true;
                 }
-                catch { }
+                catch { return false; }
             }
-            try { File.Move(f.FullName, System.IO.Path.Combine(f.DirectoryName, f.Name.Replace("backup-", "undone-"))); } catch { }
-            return n;
         }
 
         public string RestorePoint(string what)

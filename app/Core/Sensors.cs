@@ -55,6 +55,29 @@ namespace TuneKit
             worker.Start();
         }
 
+        /// <summary>SMART дисков через LibreHardwareMonitor (нужны права администратора): имя диска → «тип|датчик» → значение.</summary>
+        public static Dictionary<string, Dictionary<string, double>> StorageSmart()
+        {
+            var R = new Dictionary<string, Dictionary<string, double>>(StringComparer.OrdinalIgnoreCase);
+            Computer c = null;
+            try
+            {
+                c = new Computer(); c.IsStorageEnabled = true; c.Open();
+                foreach (IHardware h in c.Hardware)
+                {
+                    if (h.HardwareType != HardwareType.Storage) continue;
+                    h.Update();
+                    var d = new Dictionary<string, double>();
+                    foreach (ISensor s in h.Sensors)
+                        if (s.Value.HasValue) { string k = s.SensorType + "|" + s.Name; if (!d.ContainsKey(k)) d[k] = s.Value.Value; }
+                    R[h.Name] = d;
+                }
+            }
+            catch { }
+            finally { try { if (c != null) c.Close(); } catch { } }
+            return R;
+        }
+
         public static void Stop()
         {
             stop = true;

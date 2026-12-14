@@ -98,7 +98,7 @@ namespace TuneKit
             }
             else
             {
-                rec = Loc.T("Для Ryzen подходят «Сбалансированный» (с драйвером чипсета AMD буст работает полностью), «Высокая» и «Максимальная производительность». Менять нужно только «Экономию энергии».");
+                rec = Loc.T("Для игр подходит любой, кроме «Экономии энергии». На Ryzen «Сбалансированный» с драйвером чипсета AMD работает не хуже.");
                 target = cur != Saver ? cur : Balanced;
             }
             if (cur == Saver || Regex.IsMatch(i.PowerName ?? "", "Эконом|Power saver", RegexOptions.IgnoreCase)) ok = false;
@@ -126,13 +126,13 @@ namespace TuneKit
             T.Add(new TweakItem
             {
                 Kind = "tweak", Title = Loc.T("Фоновая запись Xbox Game Bar"),
-                Detail = Loc.T("Постоянная запись последних минут игры отнимает ресурсы видеокарты и диска."), Default = dvr, Ok = !dvr, Now = dvr ? Loc.T("включена") : Loc.T("выключена"), State = Loc.T("выключить"),
+                Detail = Loc.T("Фоновая запись игры тратит ресурсы видеокарты и диска."), Default = dvr, Ok = !dvr, Now = dvr ? Loc.T("включена") : Loc.T("выключена"), State = Loc.T("выключить"),
                 Apply = (c, t) => { c.SetReg(@"HKCU\System\GameConfigStore", "GameDVR_Enabled", 0); c.SetReg(@"HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0); }
             });
             foreach (var g in i.Irq.Where(d => d.Role == "GPU" && d.Msi != 1))
                 T.Add(new TweakItem
                 {
-                    Kind = "tweak", Title = Loc.T("Режим MSI для видеокарты: ") + g.Name, Detail = Loc.T("Прерывания по сообщениям — меньше задержка. Действует после перезагрузки."), Default = true, Ok = false, Now = Loc.T("выключен"), State = Loc.T("включить"), Device = g,
+                    Kind = "tweak", Title = Loc.T("Режим MSI для видеокарты: ") + g.Name, Detail = Loc.T("Меньше задержка прерываний. Действует после перезагрузки."), Default = true, Ok = false, Now = Loc.T("выключен"), State = Loc.T("включить"), Device = g,
                     Apply = (c, t) => c.SetReg(t.Device.Base + @"\MessageSignaledInterruptProperties", "MSISupported", 1)
                 });
             bool byScore;
@@ -218,6 +218,7 @@ namespace TuneKit
             {
                 try
                 {
+                    c.CurrentItem = ChangeSet.ItemKey(t.Kind == "irq" ? "irq|" + t.Title : t.Title);
                     t.Apply(c, t);
                     msg.Add("✔ " + t.Title + (t.Kind == "irq" ? " → CPU " + t.Cpu : t.Kind == "power" ? ": " + (t.Plans.FirstOrDefault(p => p.Guid == t.Guid) ?? new PowerPlan { Name = t.Guid }).Name : ""));
                 }
